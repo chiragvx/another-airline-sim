@@ -27,7 +27,7 @@ let savedYear = 0, seenNews = 0, endedShown = false, busy = false, gameKey = 'la
 
 // ---------- pages ----------
 interface Spot { k: PageKey; id: number; top: number }
-let at: Spot = { k: 'map', id: -1, top: 0 }, trail: Spot[] = [], turn = 0, pressed = false, late = false;
+let at: Spot = { k: 'map', id: -1, top: 0 }, trail: Spot[] = [], turn = 0, pressed = false, late = false, rolling = 0;
 const body = $('#body');
 const special: Record<'game' | 'found', Page> = {
   game: { title: () => 'Game', under: () => 'The game saves by itself every year and when you leave', calm: true, view: () => html`<div class="cols"><div>${box('This world', html`<div class="stackb"><button class="main" data-do="save">Save now</button><button data-do="download">Download the game as a file</button><button data-do="openFile">Open a game file</button><button data-do="quit">Save and go to the title screen</button></div><p class="quiet">Each world is kept separately in this browser. Download a file to keep a copy elsewhere.</p>`)}
@@ -61,9 +61,9 @@ async function draw(first = false) {
   // A click that has started must land on the button it started on.
   if (pressed && !first) { late = true; return; }
   let d: unknown = null; try { if (p.load) d = await p.load(spot.id); } catch (e) { toast((e as Error).message, true); return; } if (mine !== turn || spot !== at) return; if (pressed && !first) { late = true; return; }
-  const a = document.activeElement as HTMLInputElement | null, held = a && body.contains(a) ? a.dataset.key || a.id : '', caret = a?.matches('input[type=search]') ? a.selectionStart : null, top = first ? spot.top : body.scrollTop;
+  const a = document.activeElement as HTMLInputElement | null, held = a && body.contains(a) ? a.dataset.key || a.id : '', caret = a?.matches('input[type=search]') ? a.selectionStart : null, top = first ? spot.top : body.scrollTop, across = first ? [] : [...body.querySelectorAll('.wide')].map(x => x.scrollLeft);
   put(body, html`<header class="head"><button class="back" data-do="back" aria-label="Back">←</button><div><h1>${p.title(d, spot.id)}</h1><p>${p.under?.(d, spot.id) ?? ''}</p></div><button class="x" data-go="map" aria-label="Close and go to the map">×</button></header><div class="page ${p.flow ? 'flow' : ''}">${p.view(d, spot.id)}</div>`);
-  const el = body.querySelector<HTMLElement>('.page')!; if (p.flow) flow(el); p.mount?.(el, d, spot.id); body.scrollTop = top;
+  const el = body.querySelector<HTMLElement>('.page')!; if (p.flow) flow(el); p.mount?.(el, d, spot.id); body.scrollTop = top; if (across.some(x => x)) body.querySelectorAll('.wide').forEach((x, i) => { x.scrollLeft = across[i] ?? 0; });
   if (held) { const x = body.querySelector<HTMLInputElement>(`[data-key="${CSS.escape(held)}"],[id="${CSS.escape(held)}"]`); x?.focus({ preventScroll: true }); if (caret !== null) x?.setSelectionRange?.(caret, caret); } else if (first) body.querySelector<HTMLElement>('h1')?.scrollIntoView({ block: 'nearest' });
 }
 /** Turns a run of headings and text into boxes, in as many columns as fit. */
@@ -73,7 +73,7 @@ function flow(el: HTMLElement) {
 }
 nav.go = go; nav.back = back; nav.draw = () => { void draw(); drawRail(); hud(); };
 /** A new month: lists and figures follow it, but never under someone's hands. */
-function refresh() { const p = pageOf(at.k), a = document.activeElement; if (!p || p.calm || a && body.contains(a) && a.matches('input:not([type=search]),select')) return; void draw(); }
+function refresh() { if (rolling) { late = true; return; } const p = pageOf(at.k), a = document.activeElement; if (!p || p.calm || a && body.contains(a) && a.matches('input:not([type=search]),select')) return; void draw(); }
 
 // ---------- news from the simulation ----------
 function onTick(t: Tick) {
@@ -196,6 +196,8 @@ const run = (d: DOMStringMap) => { const [k, ...x] = d.do!.split(':'); if (k ===
 document.addEventListener('click', e => {
   const el = e.target as HTMLElement; if (listClick(el)) return; const t = el.closest<HTMLElement>('[data-do],[data-go],[data-speed]'); if (!t || (t as HTMLButtonElement).disabled) return; if (t.dataset.speed) return void ask('speed', t.dataset.speed as Speed).then(() => hud()); if (t.dataset.go) return go(t.dataset.go as PageKey); void run(t.dataset);
 });
+// New numbers wait until a swipe has stopped, or they would stop it.
+body.addEventListener('scroll', () => { clearTimeout(rolling); rolling = window.setTimeout(() => { rolling = 0; if (late && !pressed) { late = false; refresh(); } }, 200); }, { passive: true, capture: true });
 document.addEventListener('pointerdown', () => { pressed = true; }, true); for (const k of ['pointerup', 'pointercancel']) document.addEventListener(k, () => { setTimeout(() => { pressed = false; if (late) { late = false; refresh(); } }, 60); }, true);
 document.addEventListener('input', e => { listInput(e.target as HTMLInputElement); });
 document.addEventListener('change', async e => {
