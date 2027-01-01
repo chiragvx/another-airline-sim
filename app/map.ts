@@ -144,15 +144,15 @@ export class WorldMap {
     if (key >= 0) this.onRoute(key); else this.onNothing();
   }
   private gestures() {
-    const at = new Map<number, [number, number]>(); let moved = 0; const el = this.el, pos = (e: MouseEvent): [number, number] => { const r = el.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
-    el.addEventListener('pointerdown', e => { el.setPointerCapture(e.pointerId); at.set(e.pointerId, pos(e)); if (at.size === 1) moved = 0; });
+    const at = new Map<number, [number, number]>(); let moved = 0, slack = 4; const el = this.el, pos = (e: MouseEvent): [number, number] => { const r = el.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+    el.addEventListener('pointerdown', e => { el.setPointerCapture(e.pointerId); at.set(e.pointerId, pos(e)); if (at.size === 1) { moved = 0; slack = e.pointerType === 'mouse' ? 4 : 12; } });
     el.addEventListener('pointermove', e => {
       if (!at.size) { this.mouse = pos(e); const i = this.near(...this.mouse); if (i !== this.over) { this.over = i; el.style.cursor = i >= 0 ? 'pointer' : ''; } if (this.ends) this.stir = true; }
       const was = at.get(e.pointerId); if (!was) return; const now = pos(e), other = [...at].find(([id]) => id !== e.pointerId)?.[1];
       if (other) { this.zoom(Math.hypot(now[0] - other[0], now[1] - other[1]) / Math.max(1, Math.hypot(was[0] - other[0], was[1] - other[1])), other[0], other[1]); moved = 99; }
-      else { const dx = now[0] - was[0], dy = now[1] - was[1]; moved += Math.abs(dx) + Math.abs(dy); if (moved > 4) { this.cx -= dx / this.k; this.cy -= dy / this.k; this.bound(); } } at.set(e.pointerId, now);
+      else { const dx = now[0] - was[0], dy = now[1] - was[1]; moved += Math.abs(dx) + Math.abs(dy); if (moved > slack) { this.cx -= dx / this.k; this.cy -= dy / this.k; this.bound(); } } at.set(e.pointerId, now);
     });
-    const up = (e: PointerEvent) => { if (at.delete(e.pointerId) && !at.size && moved <= 4 && e.type === 'pointerup') this.hit(...pos(e)); }; el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+    const up = (e: PointerEvent) => { if (at.delete(e.pointerId) && !at.size && moved <= slack && e.type === 'pointerup') this.hit(...pos(e)); }; el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
     el.addEventListener('wheel', e => { e.preventDefault(); this.zoom(Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.0016)), ...pos(e)); }, { passive: false });
     el.addEventListener('keydown', e => { const s = 60 / this.k, m: Record<string, () => void> = { ArrowLeft: () => this.cx -= s, ArrowRight: () => this.cx += s, ArrowUp: () => this.cy -= s, ArrowDown: () => this.cy += s, '+': () => this.zoom(1.3), '=': () => this.zoom(1.3), '-': () => this.zoom(1 / 1.3) }; if (m[e.key]) { e.preventDefault(); m[e.key](); this.bound(); } });
   }

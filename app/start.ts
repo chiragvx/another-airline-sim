@@ -26,8 +26,9 @@ function newWorld(d: Doors) {
   const el = $('#title'); put(el, html`<div class="menu wide-m"><p class="kick">New world</p><h1>When does it start?</h1><div class="eras" role="radiogroup" aria-label="First year">${ERAS.map(([y, s]) => html`<button role="radio" data-year="${y}" aria-checked="${String(y === fresh.year)}"><b>${y}</b><span>${s}</span></button>`)}</div>
     <h2>Who else can start an airline?</h2><div class="two">${([[true, 'Anyone', 'The world starts with none. Others are founded from the second month on, a few at a time.'], [false, 'Only you', 'No other airline ever appears. The whole world is yours to connect.']] as const).map(([v, n, s]) => html`<button class="opt-b" role="radio" data-rivals="${String(v)}" aria-checked="${String(v === fresh.rivals)}"><b>${n}</b><span class="s">${s}</span></button>`)}</div>
     <div class="row end"><button id="w-back">Back</button><button class="main big-b" id="w-go"><b>Open the world</b></button></div></div>`);
-  el.querySelectorAll<HTMLElement>('[data-year]').forEach(b => b.onclick = () => { fresh.year = Number(b.dataset.year); newWorld(d); $(`[data-year="${fresh.year}"]`).focus(); }); el.querySelectorAll<HTMLElement>('[data-rivals]').forEach(b => b.onclick = () => { fresh.rivals = b.dataset.rivals === 'true'; newWorld(d); $(`[data-rivals="${fresh.rivals}"]`).focus(); });
-  $('#w-back').onclick = () => void title(d); $('#w-go').onclick = () => void d.world({ ...fresh }); el.scrollTop = 0;
+  const mark = (k: 'year' | 'rivals', v: string) => el.querySelectorAll<HTMLElement>(`[data-${k}]`).forEach(b => b.setAttribute('aria-checked', String(b.dataset[k] === v)));
+  el.querySelectorAll<HTMLElement>('[data-year]').forEach(b => b.onclick = () => { fresh.year = Number(b.dataset.year); mark('year', String(fresh.year)); }); el.querySelectorAll<HTMLElement>('[data-rivals]').forEach(b => b.onclick = () => { fresh.rivals = b.dataset.rivals === 'true'; mark('rivals', String(fresh.rivals)); });
+  $('#w-back').onclick = () => void title(d); $('#w-go').onclick = () => void d.world({ ...fresh });
 }
 export const closeTitle = () => { $('#title').hidden = true; document.body.classList.remove('titled'); };
 
