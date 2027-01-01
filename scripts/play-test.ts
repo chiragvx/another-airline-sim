@@ -5,8 +5,8 @@ import { checkGoals, decide, finder, newPlay, tick } from '../src/sim/play.ts';
 import { rentAt } from '../src/sim/costs.ts';
 import { Rng } from '../src/sim/util.ts';
 const world = JSON.parse(readFileSync('data/world.json', 'utf8'));
-const [ap = 'DEL', year = '1960', money = '10', edge = '1', years = '15', style = 'regional', seed = '3', verbose = ''] = process.argv.slice(2);
-const s = new Sim(world, { seed: Number(seed), startYear: Number(year) }), al = s.found({ airport: ap, style: style as 'regional', capital: Number(money) * 1e6, empty: true, edge: Number(edge), name: 'Tester' }), p = newPlay(s, Number(seed)), r = new Rng(Number(seed) + 5), id = al.id;
+const [ap = 'DEL', year = '1960', money = '10', edge = '1', years = '15', style = 'regional', seed = '3', verbose = '', empty = ''] = process.argv.slice(2);
+const s = new Sim(world, { seed: Number(seed), startYear: Number(year), empty: !!empty }), al = s.found({ airport: ap, style: style as 'regional', capital: Number(money) * 1e6, empty: true, edge: Number(edge), name: 'Tester' }), p = newPlay(s, Number(seed)), r = new Rng(Number(seed) + 5), id = al.id;
 const seen: Record<string, number> = {}; let plansN = 0;
 for (let i = 0; i < Number(years) * 12 && s.byId.has(id); i++) {
   // Each month: cut what loses, raise fares on full flights, use idle time, then add one aircraft if something pays.

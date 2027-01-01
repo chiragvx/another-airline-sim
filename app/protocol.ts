@@ -66,12 +66,14 @@ export interface Rank { id: number; name: string; country: string; style: StyleI
 export interface Full {
   day: number; me: Me | null; ended: { name: string; reason: string; peak: number; founded: number; closed: number; years: YearLine[] } | null;
   /** Seven numbers a leg: id, airline, airport, airport, type, flights a week, minutes in the air. */
-  legs: Int32Array; airportPax: Int32Array; slotUse: Float32Array; delay: Float32Array; growth: Float32Array;
+  legs: Int32Array; airportPax: Int32Array; /** Passengers a year who would fly there if there were enough flights. */ airportWant: Int32Array; slotUse: Float32Array; delay: Float32Array; growth: Float32Array;
   ranks: Rank[]; news: News[]; goals: Goal[];
   /** A decision that has stopped the clock. */
   ask: { title: string; text: string; choices: { label: string; note: string }[] } | null;
   game: { plan: { kind: Target['kind']; text: string; prize: number; until: number; now: number; of: number } | null; kept: number; missed: number; streak: number; rival: { id: number; name: string; value: number } | null; deals: { kind: string; a: number; b: number; amount: number; until: number; started: boolean }[] } | null;
-  oil: number; price: number; active: number; ever: number; worldPax: number;
+  oil: number; price: number; active: number; ever: number; worldPax: number; year: number;
+  /** Nobody else will ever found an airline in this world. */
+  alone: boolean;
 }
 export interface Tick { day: number; speed: Speed; cash: number; took: number }
 export interface AirportInfo { i: number; pax: number; expected: number; slot: number;
@@ -87,6 +89,9 @@ export interface AirportInfo { i: number; pax: number; expected: number; slot: n
   airlines: { id: number; name: string; flights: number; mine: boolean }[]; best: { to: number; people: number; flights: number; rivals: number }[]; mayBase: boolean }
 export interface AirlineInfo { id: number; name: string; country: string; style: StyleId; base: number; founded: number; value: number; peak: number; fleet: number; routes: number; margin: number; pax: number; stage: number; image: number; exp: number; known: number; years: YearLine[]; mine: boolean }
 export interface TypeOffer { type: number; used: number; rent: number; price: number; months: number; made: boolean; own: number; fits: boolean }
+export interface TypeRow extends TypeOffer { /** In airlines' hands, and with leasing companies. */ flying: number; stock: number }
+export interface Network { fleet: { type: number; n: number; age: number }[]; routes: { a: number; b: number; type: number; freq: number; load: number; km: number; price: number }[] }
+export interface Gone { id: number; name: string; country: string; style: StyleId; founded: number; closed: number; peak: number; reason: string; mine: boolean }
 export interface Preview { profit: number; pax: number; load: number; aircraft: number; spare: number; price: number; rivals: number; rivalPrice: number; people: number; km: number; problem: string | null; best: number;
   /** Aircraft to get before this can be flown. */
   short: number;

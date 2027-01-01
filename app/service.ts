@@ -1,4 +1,4 @@
-/** The Service tab: what passengers get, who has heard of the airline, and the cabins. */
+/** The Service, Marketing and Cabins pages: what passengers get, who has heard of the airline, and the cabins. */
 import type { Choice, Patch } from '../src/sim/state.ts';
 import type { World } from '../src/sim/world-types.ts';
 import { cash, count, date, html, pct, plural, put, Raw } from './ui.ts';
@@ -24,8 +24,8 @@ const PARTS: [string, string, number][] = [['legroom', 'Legroom', 25], ['food', 
 const GROUP: Record<string, string> = { home: 'Domestic', near: 'Short international', far: 'Long international' }, FARES = [0.6, 0.7, 0.8, 0.85, 0.9, 0.95, 1, 1.05, 1.1, 1.15, 1.2, 1.3, 1.4, 1.6];
 const signed = (x: number) => Math.abs(x) < 50 ? 'no change' : cash(x, true), word = (x: number) => x < 50 && x > -50 ? '' : x < 0 ? 'down' : 'up';
 
-export function serviceTab(t: Tools, more: { partners(): Raw; club(): Raw }) {
-  let where: string | number = 'all', view: 'set' | 'ads' | 'cabins' | 'partners' | 'club' = 'set';
+export function servicePages(t: Tools) {
+  let where: string | number = 'all';
   const named = (w: string | number) => typeof w === 'number' ? (() => { const r = t.me().routes.find(r => r.id === w); return r ? `${t.place(r.a)} – ${t.place(r.b)}` : 'This route'; })() : w === 'all' ? 'Whole airline' : GROUP[w] ?? w;
   const lock = (what: string, n: number) => html`<div class="note"><p><b>${what} opens when you have had ${n} aircraft.</b></p><p>Small airlines start simple. <button class="link" data-do="openAll" data-key="oa">Open every option now</button></p></div>`;
   const patch = (w = where): Patch => { const m = t.me(), r = typeof w === 'number' ? m.routes.find(r => r.id === w) : null; return w === 'all' ? {} : r ? r.set ?? {} : m.service.groups[w] ?? {}; };
@@ -53,7 +53,7 @@ export function serviceTab(t: Tools, more: { partners(): Raw; club(): Raw }) {
   const KIND = { launch: 'Route launch', sale: 'Fare sale', sponsor: 'Sponsorship' };
   function ads(): Raw {
     const m = t.me(), v = m.service; if (!v.opens.marketing) return lock('Marketing', 5); const manual = !v.autoAds;
-    return html`<h3 class="top">Who has heard of you</h3><p class="quiet">People book with names they know. Flights make you known by themselves. Money makes it faster, and the first part of a budget does the most. People forget about 8% of it each month. Last month you spent ${cash(v.adCost)}.</p>
+    return html`<h3 class="first">Who has heard of you</h3><p class="quiet">People book with names they know. Flights make you known by themselves. Money makes it faster, and the first part of a budget does the most. People forget about 8% of it each month. Last month you spent ${cash(v.adCost)}.</p>
       <label class="tick"><input type="checkbox" id="ads-auto" data-ads="auto" ${v.autoAds ? new Raw('checked') : ''}> Let managers set the budgets, at about 1% of sales</label>
       <ul class="list lands">${v.known.map(k => html`<li><span class="t"><b>${t.country.get(k.country) ?? k.country}</b><span>${pct(k.share)} know you</span></span>${bar(k.share, k.share < 0.2)}${manual ? html`<label class="opt" for="b-${k.country}"><span>A month</span><select id="b-${k.country}" data-budget="${k.country}">${[...new Set([0, 0.1, 0.25, 0.5, 1, 2, 4, 8].map(x => round(k.suggest * x)).concat(k.budget))].sort((a, b) => a - b).map(x => html`<option value="${x}" ${on(x === k.budget)}>${x ? cash(x) : 'Nothing'}</option>`)}</select></label>` : ''}<span class="s">${Math.abs(k.holds - k.share) < 0.015 ? 'Steady.' : `On the way to ${pct(k.holds)}.`}</span></li>`)}</ul>
       <h3>Campaigns</h3>${v.ads.length ? html`<ul class="notes">${v.ads.map(a => html`<li><b>${KIND[a.kind]}${a.leg ? `, ${named(a.leg)}` : a.country ? `, ${t.country.get(a.country)}` : ''}.</b> Until ${date(a.until)}.${a.cost ? ` ${cash(a.cost)} a month.` : ''}</li>`)}</ul>` : html`<p class="quiet">None running.</p>`}<div class="row"><button data-do="campaign" data-id="sale" data-key="cs">Hold a fare sale</button><button data-do="campaign" data-id="sponsor" data-key="cp">Sponsor something</button><button data-do="campaign" data-id="launch" data-key="cl">Launch a route</button></div>`;
@@ -62,7 +62,7 @@ export function serviceTab(t: Tools, more: { partners(): Raw; club(): Raw }) {
   const cabin = (d: number, x: number) => `${INCHES[[1, 0.935, 0.87, 0.806].reduce((b, y, i, a) => Math.abs(y - d) < Math.abs(a[b] - d) ? i : b, 0)]} inches${x ? `, ${Math.round(x * 100)}% extra-legroom rows` : ''}`;
   function cabins(): Raw {
     const v = t.me().service; if (!v.opens.cabins) return html`<p class="quiet">All your aircraft have ${cabin(v.house, 0)}.${v.cabins.some(c => c.density !== v.house) ? ' Some still have their old seats.' : ''}</p>${v.cabins.some(c => c.density !== v.house || c.rows) ? cabinList(v) : ''}${lock('Giving aircraft different cabins', 20)}`;
-    return html`<h3 class="top">Cabins in your fleet</h3><p class="quiet">A route gets the aircraft whose legroom is closest to what it asks for. New aircraft come with ${cabin(v.house, 0)}.</p>${cabinList(v)}${v.layouts.length ? html`<h3>Your layouts</h3><ul class="mini">${v.layouts.map(l => html`<li>${l.name}<span>${INCHES[l.legroom]} inches${l.rows ? `, ${Math.round(l.rows * 100)}% extra-legroom rows` : ''}</span></li>`)}</ul>` : ''}`;
+    return html`<h3 class="first">Cabins in your fleet</h3><p class="quiet">A route gets the aircraft whose legroom is closest to what it asks for. New aircraft come with ${cabin(v.house, 0)}.</p>${cabinList(v)}${v.layouts.length ? html`<h3>Your layouts</h3><ul class="mini">${v.layouts.map(l => html`<li>${l.name}<span>${INCHES[l.legroom]} inches${l.rows ? `, ${Math.round(l.rows * 100)}% extra-legroom rows` : ''}</span></li>`)}</ul>` : ''}`;
   }
   const cabinList = (v: Me['service']) => html`<ul class="list">${v.cabins.map((c, i) => html`<li><b>${c.ids.length} × ${t.world.aircraft[c.type].name}</b><span class="s">${cabin(c.density, c.rows)}, ${Math.round(t.world.aircraft[c.type].seats * c.density * (1 - c.rows * 0.13))} seats${c.busy ? '. In the workshop until next month' : ''}</span>${c.busy ? '' : html`<button class="link" data-do="refit" data-id="${i}" data-key="rf${i}">Change the cabin</button>`}</li>`)}</ul>`;
 
@@ -107,11 +107,11 @@ export function serviceTab(t: Tools, more: { partners(): Raw; club(): Raw }) {
     t.dlg.querySelector<HTMLElement>('#g-go')!.onclick = async () => { const n = t.dlg.querySelector<HTMLInputElement>('#g-n')!.value.trim(), ids = [...t.dlg.querySelectorAll<HTMLInputElement>('.pickl input:checked')].map(x => Number(x.value)); if (!n) return t.toast('Give the group a name.', true); if (!ids.length) return t.toast('Choose at least one route.', true); for (const i of ids) await t.act('setGroup', i, n); where = n; t.dlg.close(); t.draw(); };
   }
   return {
-    view: () => html`<div class="chips views" role="group" aria-label="What to show">${([['set', 'Service'], ['ads', 'Marketing'], ['cabins', 'Cabins'], ['partners', 'Partners'], ['club', 'Loyalty']] as const).map(([k, n]) => html`<button data-do="serviceView" data-id="${k}" data-key="sv${k}" aria-pressed="${String(view === k)}">${n}</button>`)}</div>${view === 'partners' ? more.partners() : view === 'club' ? more.club() : view === 'ads' ? ads() : view === 'cabins' ? cabins() : settings()}`,
+    page: (k: 'set' | 'ads' | 'cabins'): Raw => k === 'ads' ? ads() : k === 'cabins' ? cabins() : settings(),
     why, campaign, groupName: (g: string) => GROUP[g] ?? g, set back(f: (id: number) => void) { back = f; }, GROUP,
-    open(w: string | number) { where = w; view = 'set'; t.show(); },
+    open(w: string | number) { where = w; t.show(); },
     doing: {
-      serviceView: (d: DOMStringMap) => { view = d.id as typeof view; t.draw(); }, where: (d: DOMStringMap) => { where = /^\d+$/.test(d.id!) ? Number(d.id) : d.id!; t.draw(); }, openAll: async () => { await t.act('openAll'); t.draw(); },
+      where: (d: DOMStringMap) => { where = /^\d+$/.test(d.id!) ? Number(d.id) : d.id!; t.draw(); }, openAll: async () => { await t.act('openAll'); t.draw(); },
       resetWhere: () => { const p: Record<string, undefined> = {}; for (const k of Object.keys(patch())) if (k !== 'name') p[k] = undefined; void t.act('setChoice', where, p).then(() => t.draw()); },
       newGroup, dropGroup: async () => { await t.act('dropGroup', where); where = 'all'; t.draw(); }, campaign: (d: DOMStringMap) => campaign(d.id as 'sale'), refit: (d: DOMStringMap) => refit(Number(d.id)),
     } as Record<string, (d: DOMStringMap) => unknown>,
