@@ -26,6 +26,8 @@ This needs Node.js 22.18 or newer from https://nodejs.org. Open this folder in F
 | Compare airline types from one city | `node scripts/experiment.ts 13 BLR 12 2004 lowcost hub regional premium` |
 | See who holds the world's traffic and value | `node scripts/balance.ts 1 1960 1970 1980` |
 
+The build also writes the same page to `public/index.html`, which is what Vercel serves (`vercel.json`). That folder is not committed.
+
 - `app/`: the map and screens. The simulation runs in its own worker, so neither blocks the other.
 - `src/sim/`: the simulation. All tunable numbers are in `config.ts`.
 - `data/hand/`: tables you can edit (airports, aircraft, events, country rules). Rebuilding the world after an edit needs the raw downloads: `npm run fetch` (needs Git Bash), then `npm run world` and `npm run map`.
