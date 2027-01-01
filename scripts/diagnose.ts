@@ -1,0 +1,18 @@
+/** Where the money goes: income statement, fares and unused demand, for one year. node scripts/diagnose.ts [seed] [year] */
+import { readFileSync } from 'node:fs';
+import { Sim } from '../src/sim/sim.ts';
+import { STYLE_IDS } from '../src/sim/config.ts';
+const world = JSON.parse(readFileSync(new URL('../data/world.json', import.meta.url), 'utf8'));
+const s = process.env.LOAD ? Sim.load(world, readFileSync(process.env.LOAD, 'utf8')) : new Sim(world, { seed: +(process.argv[2] ?? 1), startYear: +(process.argv[4] ?? 1960) }), end = +(process.argv[3] ?? 1963);
+while (s.year < end) s.stepMonth(); s.stepDay();
+const names = 'ticket extra fuel crew maint airport nav sell hq service rent dep interest oneoff tax'.split(' ');
+for (const k of ['all', ...STYLE_IDS]) { const t = new Array(15).fill(0); for (const a of s.state.airlines) if (k === 'all' || a.style === k) for (const m of a.last12) m.forEach((v, i) => t[i] += v); console.log(k.padEnd(9), names.map((n, i) => `${n} ${(100 * t[i] / (t[0] + t[1])).toFixed(1)}`).join('  ')); }
+const w = (f: (l: typeof s.state.legs[0]) => number) => s.state.legs.reduce((a, l) => a + f(l) * l.pax, 0) / s.state.legs.reduce((a, l) => a + l.pax, 0);
+console.log('fare mult', w(l => l.fare).toFixed(2), 'load', w(l => l.load).toFixed(2), 'km', w(l => s.legKm[l.id]).toFixed(0), 'offered/carried', (s.market.offered / s.market.carried).toFixed(2));
+let d = 0, sv = 0, st = 0; for (let k = 0; k < s.demandNow.length; k++) { d += s.demandNow[k]; if (s.market.flights[k] > 0) { sv += s.demandNow[k]; st += s.demandNow[k] * s.stim[k]; } } console.log('demand M', (d / 1e6).toFixed(0), 'on served pairs', (sv / 1e6).toFixed(0), 'after fares', (st / 1e6).toFixed(0));
+const byC = new Map<string, number[]>(); for (let k = 0; k < s.demandNow.length; k++) if (s.demandNow[k] > 0) for (const c of new Set([world.cities[Math.floor(k / s.n)].country, world.cities[k % s.n].country])) { const e = byC.get(c) ?? byC.set(c, [0, 0, 0]).get(c)!; e[0] += s.demandNow[k]; if (s.market.flights[k] > 0) e[1] += s.demandNow[k]; e[2] += s.market.wants(k) || 0; }
+for (const c of ['US', 'IN', 'GB', 'CN', 'JP', 'DE']) { const e = byC.get(c)!; console.log(c, 'demand', (e[0] / 1e6).toFixed(1), 'served', (e[1] / 1e6).toFixed(1), 'wants', (e[2] / 1e6).toFixed(1), 'airlines', s.state.airlines.filter(a => a.country === c).map(a => `${a.style[0]}${s.fleetSize(a)}`).join(' ')); }
+console.log('full airports', world.airports.map((a: any, i: number) => [a.iata, s.slotLoad(i)] as const).filter((x: any) => x[1] > 0.85).map((x: any) => x[0]).join(' '));
+const f = new Map<string, number>(); for (const a of s.state.airlines) for (const l of a.fleet) f.set(world.aircraft[l.type].id, (f.get(world.aircraft[l.type].id) ?? 0) + l.n); console.log([...f].sort((a, b) => b[1] - a[1]).slice(0, 25).map(x => x.join(' ')).join(', '));
+import { STYLES } from '../src/sim/config.ts';
+for (const a of s.state.airlines.slice().sort((x, y) => s.fleetSize(y) - s.fleetSize(x)).slice(0, 14)) { const n = s.fleetSize(a), idle = [...s.fleetCount(a)].reduce((q, [t]) => q + Math.max(0, s.spare(a, t)), 0), L = s.legsOf(a); console.log(a.country, a.style.padEnd(8), 'fleet', n, 'cash/need', (s.cashDays(a) / (STYLES[a.style].cashDays * (1.35 - 0.7 * a.strategy.risk))).toFixed(2), 'lev', s.leverage(a).toFixed(1), '/', (STYLES[a.style].debtLimit * (0.75 + 0.5 * a.strategy.risk)).toFixed(1), 'idle', idle.toFixed(1), 'credit', a.growthCredit.toFixed(1), 'coming', a.orders.reduce((q, o) => q + o.n, 0), 'mgn', (100 * a.op.slice(-12).reduce((x, y) => x + y, 0) / a.revenue.slice(-12).reduce((x, y) => x + y, 0)).toFixed(0), 'full legs', L.filter(l => l.load > 0.9).length, 'of', L.length, 'loss', L.filter(l => l.avg < 0).length, 'stage', a.stage); }
