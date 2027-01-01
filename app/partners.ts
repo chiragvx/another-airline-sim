@@ -1,4 +1,4 @@
-/** Partner airlines and the loyalty programme, as pages of the Service tab. */
+/** Partner airlines and the loyalty programme, a page each. */
 import { cash, date, html, pct, plural, put, Raw } from './ui.ts';
 import type { PartnerIdea } from './protocol.ts';
 import type { Tools } from './service.ts';

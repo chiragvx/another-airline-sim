@@ -158,6 +158,8 @@ export interface PoolLot { type: number; built: number; n: number; ids: number[]
 export interface News { day: number; text: string; al: number | null }
 export interface State {
   version: number; seed: number; rng: number; day: number; startYear: number;
+  /** The world began with no airlines, so airports are only as busy as the airlines founded since make them. Alone means nobody else ever founds one. */
+  fresh?: boolean; alone?: boolean;
   nextAirline: number; nextLeg: number; airlines: Airline[]; legs: Leg[]; closed: Closed[]; names: string[];
   types: TypeState[]; pool: PoolLot[];
   /** Every aircraft in the world by id, the next id, and how many registrations each country has given out. */

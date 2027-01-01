@@ -6,11 +6,14 @@ A single-player airline game with made-up airlines in a real world: real airport
 
 Double-click `airline-game.html`. It opens in your browser (use a current version of Chrome or Edge). Nothing needs installing, and it works without internet.
 
-1. Pick a home airport, a type of airline and a first year, then press **Start flying**.
-2. Press **Watch** (one day in 20 seconds), **Cruise** (one day a second) or **Fast** (one month in about 2 seconds). Space pauses, and 1, 2 and 3 choose a speed.
-3. You start with the money you chose and nothing else. Use **Find a route** to see distance, travellers, rivals and expected profit, lease an aircraft for a route and start the clock. Each year you choose a plan with a prize, and now and then a decision stops the clock. Managers under **Strategy** can take over fares and flights when the airline gets big. You can tell them what to prefer, avoid, only use or never use: a maker, a size, an engine, new or used aircraft, a kind of route or one aircraft type. **Money** has the income, the balance sheet, and a record of everything the managers did with the reason and the cost.
+1. Press **New world** and pick a first year. The world opens with no airline in it. Look around, or start the clock and watch others appear from the second month on. You can also open a world where nobody else ever does.
+2. Press **Found an airline**, or click a city and found it there. You choose the name, the type, the money and how tough it is.
+3. Press **Watch** (one day in 20 seconds), **Cruise** (one day a second) or **Fast** (one month in about 2 seconds). Space pauses, and 1, 2 and 3 choose a speed.
+4. You start with the money you chose and nothing else. **Draw a route** by clicking two cities on the map, or use **Find a route** to compare every place you could fly to. The aircraft is leased with the route. Each year you choose a plan with a prize, and now and then a decision stops the clock. **Managers** can take over fares and flights when the airline gets big. You can tell them what to prefer, avoid, only use or never use: a maker, a size, an engine, new or used aircraft, a kind of route or one aircraft type. Their page also keeps a record of everything they did, with the reason and the cost. **Money** has the income and the balance sheet.
 
-Solid red lines are your routes. Dashed ones lose money. The game saves in the browser every year and when you leave the page. Each game you start is kept separately. Use **Game**, then **Download the game as a file**, for a copy you can move to another computer.
+The list on the left opens a full page for airports, the aircraft market, airlines, news, your routes, fleet, goals, service, cabins, marketing, partners, loyalty, cargo, fuel, money and managers. Every list can be searched, filtered and sorted, and every row opens its own page. Press `/` to search everything, the letter beside a page to open it, and Esc to go back. Under **Game and settings** you can swap black and white.
+
+Solid thick lines are your routes. Dashed ones lose money. The game saves in the browser every year and when you leave the page. Each game you start is kept separately. Use **Game and settings**, then **Download the game as a file**, for a copy you can move to another computer.
 
 ## Change it
 
@@ -28,7 +31,7 @@ This needs Node.js 22.18 or newer from https://nodejs.org. Open this folder in F
 
 The build also writes the same page to `public/index.html`, which is what Vercel serves (`vercel.json`). That folder is not committed.
 
-- `app/`: the map and screens. The simulation runs in its own worker, so neither blocks the other.
+- `app/`: the map and screens. `main.ts` is the shell, `pages.ts` has every full page, `start.ts` opens worlds and founds airlines, `planner.ts` plans routes, and `table.ts` makes the lists. The simulation runs in its own worker, so neither blocks the other.
 - `src/sim/`: the simulation. All tunable numbers are in `config.ts`.
 - `data/hand/`: tables you can edit (airports, aircraft, events, country rules). Rebuilding the world after an edit needs the raw downloads: `npm run fetch` (needs Git Bash), then `npm run world` and `npm run map`.
 - `data/world.json` and `data/map.json`: the finished world and the country shapes.
@@ -38,6 +41,10 @@ The build also writes the same page to `public/index.html`, which is what Vercel
 ## Aircraft
 
 Every aircraft is one record with its own id (`src/sim/planes.ts`). Only a factory can make one, each type has a monthly limit, and leasing companies can only lease what they hold. For every type, built = with airlines + with leasing companies + scrapped, and the tests check it. Aircraft cannot be shared between routes that never meet.
+
+## An empty world
+
+A new world has no airlines (`empty` in `src/sim/sim.ts`). Leasing companies hold three times their usual stock, because nobody else has any aircraft. Airports carry only a little cargo and charter traffic and fill up as airlines grow, instead of following the known totals. Milestones about the world ranking wait until 30 airlines fly. The tests and the text tools can still open a world that is already full of airlines.
 
 ## Airports
 

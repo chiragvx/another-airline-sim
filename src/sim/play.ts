@@ -46,6 +46,8 @@ export const newPlay = (s: Sim, seed: number): Play => ({ rng: seed, closed: s.s
 // ---------- milestones ----------
 const rankOf = (s: Sim, al: Airline) => s.state.airlines.filter(x => x.value > al.value).length + 1;
 const top = (s: Sim, al: Airline, f: (x: Airline) => boolean) => Math.max(0, ...s.state.airlines.filter(x => x !== al && f(x)).map(x => x.value));
+/** Places in the world ranking mean little until this many airlines fly. */
+const CROWD = 30;
 /** Each gives how far along the player is, and how far it goes. */
 const GOALS: { id: string; text: string; goods?: string; prize: number; money?: boolean; at: (s: Sim, al: Airline) => [number, number] }[] = [
   { id: 'plane', text: 'Get your first aircraft', prize: 0, at: (s, al) => [s.fleetSize(al), 1] },
@@ -56,12 +58,12 @@ const GOALS: { id: string; text: string; goods?: string; prize: number; money?: 
   { id: 'abroad', text: 'Open your first international route', prize: 300e3, at: (s, al) => [s.legsOf(al).some(l => s.world.cities[s.cityOf[l.a]].country !== s.world.cities[s.cityOf[l.b]].country) ? 1 : 0, 1] },
   { id: 'ten', text: 'Fly 10 aircraft', prize: 1e6, at: (s, al) => [s.fleetSize(al), 10] },
   { id: 'million', text: 'Carry a million passengers in a year', goods: 'Carry 20,000 tonnes in a year', prize: 2e6, at: (_, al) => [Math.max(al.paxYear ?? 0, ...al.years.map(y => y.pax)), al.style === 'cargo' ? 20e3 : 1e6] },
-  { id: 'home', text: 'Become the most valuable airline in your country', prize: 3e6, money: true, at: (s, al) => [al.op.length >= 36 ? al.value : 0, Math.max(1, top(s, al, x => x.country === al.country))] },
+  { id: 'home', text: 'Become the most valuable airline in your country', prize: 3e6, money: true, at: (s, al) => [al.op.length >= 36 && top(s, al, x => x.country === al.country) ? al.value : 0, Math.max(1, top(s, al, x => x.country === al.country))] },
   { id: 'fifty', text: 'Fly 50 aircraft', prize: 5e6, at: (s, al) => [s.fleetSize(al), 50] },
-  { id: 'top20', text: 'Reach the world top 20', prize: 10e6, at: (s, al) => [al.op.length >= 36 ? clamp(s.state.airlines.length - rankOf(s, al), 0, 1e9) : 0, Math.max(1, s.state.airlines.length - 20)] },
+  { id: 'top20', text: 'Reach the world top 20', prize: 10e6, at: (s, al) => [al.op.length >= 36 && s.state.airlines.length >= CROWD ? clamp(s.state.airlines.length - rankOf(s, al), 0, 1e9) : 0, Math.max(1, s.state.airlines.length - 20)] },
   { id: 'hundred', text: 'Fly 100 aircraft', prize: 10e6, at: (s, al) => [s.fleetSize(al), 100] },
-  { id: 'us', text: 'Overtake the biggest US airline', prize: 25e6, money: true, at: (s, al) => [al.op.length >= 36 && al.country !== 'US' ? al.value : 0, Math.max(1, top(s, al, x => x.country === 'US'))] },
-  { id: 'first', text: 'Become the most valuable airline in the world', prize: 50e6, money: true, at: (s, al) => [al.op.length >= 36 ? al.value : 0, Math.max(1, top(s, al, () => true))] },
+  { id: 'us', text: 'Overtake the biggest US airline', prize: 25e6, money: true, at: (s, al) => [al.op.length >= 36 && al.country !== 'US' && top(s, al, x => x.country === 'US') ? al.value : 0, Math.max(1, top(s, al, x => x.country === 'US'))] },
+  { id: 'first', text: 'Become the most valuable airline in the world', prize: 50e6, money: true, at: (s, al) => [al.op.length >= 36 && s.state.airlines.length >= CROWD ? al.value : 0, Math.max(1, top(s, al, () => true))] },
 ];
 /** Marks milestones that are newly reached. A quiet check pays nothing, for games saved before there were prizes. */
 export function checkGoals(s: Sim, p: Play, id: number, quiet = false): Goal[] {

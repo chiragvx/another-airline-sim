@@ -41,7 +41,7 @@ export class Sim {
   private fares!: FareTable; private partnerCache = new Map<number, number[]>(); private evDay = -1; private evs: { f: number; c: Set<string> | null; r: string[] | null }[] = []; private evKey = ''; private evCache = new Map<number, number>();
   year = 1960; month = 0; monthDays = 31; yearFrac = 1960; mood = 1; sell = 0.13; dirty = true; private pairFare = new Map<number, number>();
 
-  constructor(world: World, opts: { seed?: number; startYear?: number; state?: State } = {}) {
+  constructor(world: World, opts: { seed?: number; startYear?: number; state?: State; /** Opens the world with no airline in it. */ empty?: boolean; /** In an empty world, false keeps other airlines from ever being founded. */ rivals?: boolean } = {}) {
     this.world = withFreighters(world); this.n = world.cities.length; this.demand = new Demand(world);
     this.cityOf = world.airports.map(a => a.city); this.countryIdx = new Map(world.countries.map((c, i) => [c.code, i])); this.real = new Set(world.realNames);
     const NN = this.n * this.n; this.demandNow = new Float32Array(NN); this.base = new Float32Array(NN); this.stim = new Float32Array(NN).fill(1);
@@ -52,7 +52,7 @@ export class Sim {
     else {
       const seed = opts.seed ?? 1, y = opts.startYear ?? 1960; this.rng = new Rng(seed);
       this.state = { version: 1, seed, rng: seed, day: dayOf(y), startYear: y, nextAirline: 1, nextLeg: 1, airlines: [], legs: [], closed: [], names: [], types: world.aircraft.map(() => ({ rate: 0, made: 0, queue: [], active: 0, serial: 0, scrapped: 0 })), pool: [], planes: {}, nextPlane: 1, regs: {}, stim: [], fareLevel: {}, airportPax: world.airports.map(() => 0), airportYear: world.airports.map(() => 0), air: undefined as unknown as State['air'], oil: [], mood: [], rate: [], price: 1, priceBy: {}, unmet: 1, monthAsked: 0, monthFlown: 0, costFuel: 0, worldRpk: [], worldPax: 0, paxYear: {}, news: [], tight: 1 };
-      this.state.air = freshAir(this); this.calendar(); this.state.costFuel = this.state.slowFuel = this.barrel; this.economy(); airportMonth(this, true); this.state.air.other = this.state.air.other.map((_, i) => expectedMoves(this, i) * CFG.slots.otherLeast); this.state.cargo = freshCargo(this); this.populate(); airportMonth(this, true); cargoMonth(this, true); this.settle(); seedClubs(this); seedPartners(this); this.dirty = true;
+      this.state.air = freshAir(this); this.calendar(); this.state.costFuel = this.state.slowFuel = this.barrel; this.economy(); airportMonth(this, true); this.state.air.other = this.state.air.other.map((_, i) => expectedMoves(this, i) * CFG.slots.otherLeast); this.state.cargo = freshCargo(this); if (opts.empty) { this.state.fresh = true; if (opts.rivals === false) this.state.alone = true; this.lessors(3); } else this.populate(); airportMonth(this, true); cargoMonth(this, true); this.settle(); seedClubs(this); seedPartners(this); this.dirty = true;
     }
   }
   // ---------- small lookups ----------
@@ -479,10 +479,13 @@ export class Sim {
       for (const [t, n] of need) { const T = w.aircraft[t], k = Math.ceil(n / (1 - CFG.cost.spareShare)), old = clamp(y - T.first, 0, 12); for (let left = k; left > 0;) { const g = Math.min(left, Math.max(1, Math.ceil(k / 3))), built = y - old * r.next() - (T.last && T.last < y ? Math.max(0, y - T.last) : 0), owned = r.next() < STYLES[al.style].ownShare; const age = Math.max(0, y - built), book = T.price * Math.max(0.1, 1 - 0.045 * age), rent = rentAt(T, age, 1); al.fleet.push({ type: t, built, n: g, owned, book, price: T.price, rent: owned ? 0 : rent, left: owned ? 0 : 12 + r.int(48), deposit: owned ? 0 : rent * 3, ids: buildMany(this.state, t, built, g, al.id, al.country, this.state.day) }); if (owned) worth += book * g; else rentM += rent * g; left -= g; } }
       this.merge(al); al.loans = worth * 0.55; const rev = (got.get(al.id) ?? 0) * 140; al.cash = 2.5e6 + rev * 0.25 + rentM * 4; al.unearned = rev / 365 * 45; al.equity = balance(al).equity; al.value = Math.max(1e6, al.equity); al.last[I.FUEL] = rev / 12;
     }
-    // Lessors start with some stock, and with small aircraft for newcomers.
-    const count = w.aircraft.map(() => 0); for (const a of this.state.airlines) for (const l of a.fleet) count[l.type] += l.n;
-    w.aircraft.forEach((T, i) => { if (T.first > y || (T.last !== null && T.last < y - 8)) return; for (let k = Math.ceil(this.stockGoal(i, count[i])); k > 0; k--) { const b = Math.max(T.first, Math.min(T.last ?? y, y - 1 - r.int(8))); this.toPool(i, b, buildMany(this.state, i, b, 1, 0, 'IE', this.state.day), true); } });
+    this.lessors();
     this.dirty = true;
+  }
+  /** Lessors start with some stock, and with small aircraft for newcomers. In a world without airlines they hold more, because nobody else has any. */
+  private lessors(times = 1): void {
+    const w = this.world, y = this.year, r = this.rng, count = w.aircraft.map(() => 0); for (const a of this.state.airlines) for (const l of a.fleet) count[l.type] += l.n;
+    w.aircraft.forEach((T, i) => { if (T.first > y || (T.last !== null && T.last < y - 8)) return; for (let k = Math.ceil(this.stockGoal(i, count[i]) * times); k > 0; k--) { const b = Math.max(T.first, Math.min(T.last ?? y, y - 1 - r.int(8))); this.toPool(i, b, buildMany(this.state, i, b, 1, 0, 'IE', this.state.day), true); } });
   }
   /** Airlines that are already flying when the world opens are known where they fly. */
   private settle() { const city = this.world.cities; for (const al of this.state.airlines) for (const l of this.legsOf(al)) for (const p of [l.a, l.b]) { const c = city[this.cityOf[p]].country; al.known[c] = Math.max(al.known[c] ?? 0, c === al.country ? 0.6 : 0.35); } }
@@ -498,7 +501,7 @@ export class Sim {
   potential(): number { let v = 0, z = 0; const c = this.world.cities; for (let i = 0; i < this.n; i++) { z += c[i].od[0]; v += this.demand.origin(i, Math.floor(this.yearFrac / 5) * 5) * (1 - (this.yearFrac / 5) % 1) + this.demand.origin(i, Math.floor(this.yearFrac / 5) * 5 + 5) * ((this.yearFrac / 5) % 1); } return Math.min(CFG.maxComputer, Math.round(CFG.openingAirlines * (v / z) ** 0.42)); }
   private pickStyle(country: string, size: number): StyleId { const y = this.year, lc = clamp((y - 1972) / 40, 0, 1) * 0.36 + 0.07, pr = size > 2 || this.gdp(country) > 15000 ? 0.2 : 0.1; return STYLE_IDS[this.rng.weighted([lc, 0.38, 0.24, pr, 0])]; }
   private entries(): void {
-    const s = this.state, comp = s.airlines.filter(a => !a.player).length, room = Math.min(this.potential(), CFG.maxComputer) - comp; if (room <= 0 || s.airlines.length >= CFG.maxActive) return;
+    if (this.state.alone) return; const s = this.state, comp = s.airlines.filter(a => !a.player).length, room = Math.min(this.potential(), CFG.maxComputer) - comp; if (room <= 0 || s.airlines.length >= CFG.maxActive) return;
     // New airlines come slowly after a wave of failures, and rarely in a slump.
     const hope = clamp((this.mood - 0.82) * 5, 0.05, 1.6) * (this.evs.some(e => !e.c && !e.r && e.f < 0.8) ? 0.1 : 1); let n = 0; const p = room / CFG.entry.months * hope; n = Math.floor(p) + (this.rng.next() < p % 1 ? 1 : 0);
     n = Math.min(n, 4, CFG.maxActive - s.airlines.length); if (n < 1) return;

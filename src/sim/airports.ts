@@ -84,7 +84,7 @@ export function airportMonth(s: Sim, first = false): void {
   for (const k of A.works.slice()) if (s.state.day >= k.done) finish(s, k);
   for (const k of Object.keys(A.held)) if (A.held[+k].until <= s.state.day) delete A.held[+k];
   for (let i = 0; i < w.airports.length; i++) {
-    const a = w.airports[i], c = s.capacity(i), mine = s.slotsAt(i) * 2 / 7 + idle(s, i) * 2 / 7, want = Math.min(Math.max(expectedMoves(s, i) * slump - mine, expectedMoves(s, i) * slump * S.otherLeast), Math.max(0, c * 0.985 - mine)), o = A.other[i];
+    const a = w.airports[i], c = s.capacity(i), mine = s.slotsAt(i) * 2 / 7 + idle(s, i) * 2 / 7, want = Math.min(Math.max(s.state.fresh ? 0 : expectedMoves(s, i) * slump - mine, expectedMoves(s, i) * slump * S.otherLeast), Math.max(0, c * 0.985 - mine)), o = A.other[i];
     A.other[i] = c <= 0 ? 0 : first ? want : o + (want - o) * (want > o ? S.otherUp : slump < 0.95 ? 0.35 : S.otherDown);
     const u = c > 0 ? partLoad(s, i) : [0, 0, 0, 0], load = c > 0 ? moves(s, i) / c : 0, sh = c > 0 ? spread(moves(s, i), [0, 0, 0, 0], room(s, i)) : [1, 1, 1, 1], t = sh.reduce((x, y) => x + y, 0) || 1; let d = 0;
     for (let p = 0; p < 4; p++) { const m = Math.round(delayAt(u[p]) * 10) / 10; A.late[i * 4 + p] = m; d += m * sh[p] / t; }
@@ -95,7 +95,7 @@ export function airportMonth(s: Sim, first = false): void {
   if (!first) { useOrLose(s); if (s.month === 0) plans(s); rents(s); }
 }
 /** Travellers who spend money but not time well: how full the terminal is. */
-export const crowding = (s: Sim, ap: number) => { const e = expectedPax(s, ap), own = s.state.airportYear[ap] || 0; return e > 0 ? Math.max(e, own + (s.state.air.other[ap] ?? 0) * 365 * perMove(e, s.year)) / terminal(s, ap) : 0; };
+export const crowding = (s: Sim, ap: number) => { const e = expectedPax(s, ap), own = s.state.airportYear[ap] || 0; return e > 0 ? Math.max(s.state.fresh ? 0 : e, own + (s.state.air.other[ap] ?? 0) * 365 * perMove(e, s.year)) / terminal(s, ap) : 0; };
 export function terminal(s: Sim, ap: number): number { let m = 0; for (let y = s.year - 10; y <= Math.min(2025, s.year + 3); y++) m = Math.max(m, expectedPax(s, ap, Math.max(1960, y))); const a = s.world.airports[ap], base = Math.max(m, expectedPax(s, ap, Math.min(s.yearFrac, 2026))) * 1.1 + 2e4; void a; return base * (1 + (s.state.air.grown[ap] ?? 0) / Math.max(1, s.capacity(ap) - (s.state.air.grown[ap] ?? 0))); }
 
 /** Cheaper to read than the formula: minutes lost by one flight of a route, both ends together. */

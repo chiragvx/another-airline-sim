@@ -16,7 +16,7 @@ import { buySlots, climate, coming, controlled, crowding, expectedPax, fund, giv
 import { leaseDebt, lenderLeases, purse } from '../src/sim/finance.ts';
 import { blockHours, marketValue, rentAt, fuelPrice } from '../src/sim/costs.ts';
 import { checkGoals, decide, finder, newPlay, progress, soldRoute, tick, type Play } from '../src/sim/play.ts';
-import type { AirlineInfo, AirportInfo, Full, Me, PlaneInfo, PlaneRow, LetRow, Preview, Rank, RouteIdea, RouteRow, Cargo, ClubInfo, PartnerIdea, Partners, Fuel, Service, Speed, Tick, TypeOffer } from './protocol.ts';
+import type { AirlineInfo, AirportInfo, Full, Me, PlaneInfo, PlaneRow, LetRow, Preview, Rank, RouteIdea, RouteRow, Cargo, ClubInfo, PartnerIdea, Partners, Fuel, Service, Speed, Tick, TypeOffer, Network, TypeRow, Gone } from './protocol.ts';
 
 interface Begin { airport: string; style: StyleId; name: string; capital: number; edge: number; all?: boolean }
 const post = (m: unknown, t: Transferable[] = []) => (self as unknown as { postMessage(m: unknown, t: Transferable[]): void }).postMessage(m, t);
@@ -123,8 +123,8 @@ function sendFull() {
   L.forEach((l, i) => legs.set([l.id, l.al, l.a, l.b, l.flown.type, l.flown.freq, Math.round(blockHours(world.aircraft[l.flown.type], s!.legKm[l.id]) * 60)], i * 7));
   const gone = s!.byId.has(meId) ? null : st.closed.find(c => c.id === meId) ?? null;
   const full: Full = {
-    day: st.day, me: describe(), ended: gone && { name: gone.name, reason: gone.reason, peak: gone.peak, founded: gone.founded, closed: gone.closed, years: gone.years }, legs, airportPax: Int32Array.from(st.airportYear.map((x, i) => x || expectedPax(s!, i))), slotUse: Float32Array.from(world.airports.map((_, i) => s!.slotLoad(i))), delay: Float32Array.from(st.air.delay), growth: Float32Array.from(world.airports.map((_, i) => growth(i))),
-    ranks: ranks(), news: st.news.slice(-120), goals: checkGoals(s!, play!, meId), ask: play!.open && { title: play!.open.title, text: play!.open.text, choices: play!.open.choices }, game: gameOf(), oil: s!.oil(), price: st.price, active: st.airlines.length, ever: st.airlines.length + st.closed.length, worldPax: st.worldPax,
+    day: st.day, me: describe(), ended: gone && { name: gone.name, reason: gone.reason, peak: gone.peak, founded: gone.founded, closed: gone.closed, years: gone.years }, legs, airportPax: Int32Array.from(st.airportYear.map((x, i) => x || (st.fresh ? st.airportPax[i] : expectedPax(s!, i)))), airportWant: Int32Array.from(world.airports, (_, i) => expectedPax(s!, i)), slotUse: Float32Array.from(world.airports.map((_, i) => s!.slotLoad(i))), delay: Float32Array.from(st.air.delay), growth: Float32Array.from(world.airports.map((_, i) => growth(i))),
+    ranks: ranks(), news: st.news.slice(-120), goals: checkGoals(s!, play!, meId), ask: play!.open && { title: play!.open.title, text: play!.open.text, choices: play!.open.choices }, game: gameOf(), oil: s!.oil(), price: st.price, active: st.airlines.length, ever: st.airlines.length + st.closed.length, alone: !!st.alone, year: s!.year, worldPax: st.worldPax,
   };
   sentMonth = s!.month; post({ ev: 'full', full }, [legs.buffer]);
 }
@@ -173,11 +173,12 @@ function step() {
 // ---------- questions and actions from the screen ----------
 const ops: Record<string, (...a: any[]) => unknown> = {
   world(w: World) { world = withFreighters(w); },
-  start(o: Begin & { seed: number; year: number }) {
-    s = new Sim(world, { seed: o.seed, startYear: o.year }); const al = s.found({ airport: o.airport, style: o.style, name: o.name || undefined, capital: o.capital, edge: o.edge, empty: true }); if (o.all) al.all = true; meId = al.id; play = newPlay(s, o.seed); speed = 'pause'; sendFull(); sendTick();
+  /** Opens a world. Nobody has founded an airline in it yet. */
+  start(o: { seed: number; year: number; rivals: boolean }) {
+    s = new Sim(world, { seed: o.seed, startYear: o.year, empty: true, rivals: o.rivals }); meId = -1; play = newPlay(s, o.seed); speed = 'pause'; sendFull(); sendTick();
   },
-  /** A fresh airline in the same world, after the last one closed. */
-  again(o: Begin) { if (s!.state.airlines.length >= CFG.maxActive) return 'The world is full right now. Let some time pass and try again.'; const al = s!.found({ airport: o.airport, style: o.style, name: o.name || undefined, capital: o.capital, edge: o.edge, empty: true }); if (o.all) al.all = true; meId = al.id; play = newPlay(s!, Math.floor(s!.state.day * 7919 + al.id)); sendFull(); sendTick(); return null; },
+  /** Founds the player's airline in the world that is open, the first one or another after the last one closed. */
+  found(o: Begin) { if (s!.byId.has(meId)) return 'You already run an airline here.'; if (s!.state.airlines.length >= CFG.maxActive) return 'The world is full right now. Let some time pass and try again.'; const al = s!.found({ airport: o.airport, style: o.style, name: o.name || undefined, capital: o.capital, edge: o.edge, empty: true }); if (o.all) al.all = true; meId = al.id; play = newPlay(s!, Math.floor(s!.state.day * 7919 + al.id)); sendFull(); sendTick(); return null; },
   load(text: string) { const o = JSON.parse(text); if (o.game !== 'airline-game' || !o.sim) throw new Error('This is not a saved game'); s = Sim.load(world, o.sim); meId = o.me; play = o.play ?? null;
     // Games saved before there were plans and prizes: what is already reached pays nothing.
     if (!play) { play = newPlay(s, s.state.seed + s.state.day); play.goals = o.goals ?? {}; checkGoals(s, play, meId, true); }
@@ -196,6 +197,15 @@ const ops: Record<string, (...a: any[]) => unknown> = {
     return { i, pax: s!.state.airportYear[i] || s!.state.airportPax[i], expected: a.target[y], slot: s!.slotLoad(i), best, ...airportFacts(i, a.mark[y] === 'known'), mayBase: a.open <= s!.year && !(a.close && a.close <= s!.year), airlines: [...by].sort((p, q) => q[1] - p[1]).slice(0, 8).map(([id, flights]) => ({ id, name: s!.byId.get(id)!.name, flights, mine: id === meId })) };
   },
   airline(id: number): AirlineInfo | null { const a = s!.byId.get(id); if (!a) return null; return { id, name: a.name, country: a.country, style: a.style, base: a.bases[0], founded: a.founded, value: a.value, peak: a.peak, fleet: s!.fleetSize(a), routes: s!.legsOf(a).length, margin: sum(a.op) / Math.max(1, sum(a.revenue)), image: a.image, exp: a.exp ?? -1, known: a.known[a.country] ?? 0, pax: a.pax, stage: a.stage, years: a.years, mine: id === meId }; },
+  /** An airline's aircraft by type and its routes, for its page. */
+  network(id: number): Network | null { const a = s!.byId.get(id); if (!a) return null; return { fleet: [...s!.fleetCount(a)].map(([type, n]) => ({ type, n, age: s!.ageOf(a, type) })).sort((p, q) => q.n - p.n), routes: s!.legsOf(a).filter(l => l.end > s!.state.day).map(l => ({ a: l.a, b: l.b, type: l.type, freq: l.freq, load: l.load, km: s!.legKm[l.id], price: s!.freight(l.type) ? 0 : price(a, l, l.fare) })).sort((p, q) => q.freq - p.freq) }; },
+  /** Every aircraft type that exists by now or soon will, whoever may buy it. */
+  catalog(): TypeRow[] {
+    const al = s!.byId.get(meId), own = al ? s!.fleetCount(al) : new Map<number, number>(), flying = world.aircraft.map(() => 0); for (const a of s!.state.airlines) for (const l of a.fleet) flying[l.type] += l.n;
+    return world.aircraft.map((t, type) => { const made = t.first <= s!.year && (t.last === null || t.last >= s!.year + 1), lots = s!.state.pool.filter(p => p.type === type), stock = lots.reduce((n, p) => n + p.n, 0), age = lots.length ? s!.yearFrac - Math.max(...lots.map(p => p.built)) : 0; return { type, used: al ? s!.onOffer(al, type) : stock, rent: rentAt(t, age, s!.state.tight), price: t.price, months: wait(type), made, own: own.get(type) ?? 0, fits: !al || s!.mayBuy(al.country, type) && (al.style !== 'cargo' || !!t.freight), flying: flying[type], stock }; }).filter(o => { const t = world.aircraft[o.type]; return o.flying || o.stock || o.made || t.first > s!.year && t.first <= s!.year + 3; });
+  },
+  /** Airlines that are gone, newest first. */
+  closed(): Gone[] { return s!.state.closed.slice().reverse().map(c => ({ id: c.id, name: c.name, country: c.country, style: c.style, founded: c.founded, closed: c.closed, peak: c.peak, reason: c.reason, mine: c.player })); },
   offers(): TypeOffer[] {
     const al = s!.mine(meId), own = s!.fleetCount(al);
     return world.aircraft.map((t, type) => { const made = t.first <= s!.year && (t.last === null || t.last >= s!.year + 1), lots = s!.state.pool.filter(p => p.type === type), used = s!.onOffer(al, type), age = lots.length ? s!.yearFrac - Math.max(...lots.map(p => p.built)) : 0; return { type, used, rent: rentAt(t, age, s!.state.tight), price: t.price, months: wait(type), made, own: own.get(type) ?? 0, fits: s!.mayBuy(al.country, type) }; }).filter(o => (al.style !== 'cargo' || world.aircraft[o.type].freight) && o.fits && (o.made || o.used > 0)).sort((p, q) => world.aircraft[p.type].seats - world.aircraft[q.type].seats);
@@ -278,7 +288,7 @@ const ops: Record<string, (...a: any[]) => unknown> = {
   cancelChange() { const e = s!.cancelChange(meId); sendFull(); return e; },
 };
 /** Questions that change nothing. */
-const ASKS = new Set(['world', 'start', 'load', 'save', 'speed', 'hold', 'find', 'slow', 'airport', 'airline', 'offers', 'preview', 'parcelOffer', 'partnerIdeas', 'partnerAsk', 'welcome', 'clubPlan', 'plane', 'planeOn', 'letQuote', 'effect', 'adPrice', 'leaving', 'refitPrice', 'changeCost']);
+const ASKS = new Set(['world', 'start', 'load', 'save', 'speed', 'hold', 'find', 'slow', 'airport', 'airline', 'network', 'catalog', 'closed', 'offers', 'preview', 'parcelOffer', 'partnerIdeas', 'partnerAsk', 'welcome', 'clubPlan', 'plane', 'planeOn', 'letQuote', 'effect', 'adPrice', 'leaving', 'refitPrice', 'changeCost']);
 self.onmessage = (m: MessageEvent<{ id: number; op: string; args: unknown[] }>) => {
   const { id, op, args } = m.data;
   // Days already flown are booked as they were flown, before anything changes.
