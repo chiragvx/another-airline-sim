@@ -15,14 +15,14 @@ import { sheet, summary } from '../src/sim/managers.ts';
 import { buySlots, climate, coming, controlled, crowding, expectedPax, fund, giveSlots, growOffer, lateOf, lost, mayTrade, moves, nightRule, partFree, partLoad, partRoom, refuses, slotPrice, slotSeller } from '../src/sim/airports.ts';
 import { leaseDebt, lenderLeases, purse } from '../src/sim/finance.ts';
 import { blockHours, marketValue, rentAt, fuelPrice } from '../src/sim/costs.ts';
-import { checkGoals, decide, finder, newPlay, progress, soldRoute, tick, type Play } from '../src/sim/play.ts';
+import { checkGoals, finder, newPlay, progress, soldRoute, tick, type Play } from '../src/sim/play.ts';
 import type { AirlineInfo, AirportInfo, Full, Me, PlaneInfo, PlaneRow, LetRow, Preview, Rank, RouteIdea, RouteRow, Cargo, ClubInfo, PartnerIdea, Partners, Fuel, Service, Speed, Tick, TypeOffer, Network, TypeRow, Gone } from './protocol.ts';
 
 interface Begin { airport: string; style: StyleId; name: string; capital: number; edge: number; all?: boolean }
 const post = (m: unknown, t: Transferable[] = []) => (self as unknown as { postMessage(m: unknown, t: Transferable[]): void }).postMessage(m, t);
 const sum = (a: number[], n = 12) => a.slice(-n).reduce((p, q) => p + q, 0);
 
-let world: World, s: Sim | null = null, meId = -1, speed: Speed = 'pause', timer = 0, slow = true, held = false, resume: Speed = 'pause', play: Play | null = null, sentMonth = -1;
+let world: World, s: Sim | null = null, meId = -1, speed: Speed = 'pause', timer = 0, slow = true, held = false, play: Play | null = null, sentMonth = -1;
 
 // ---------- describing the game ----------
 const price = (al: Airline, l: { a: number; b: number; group?: string }, fare: number) => s!.usualFare(s!.pair(s!.cityOf[l.a], s!.cityOf[l.b])) * s!.fareRatio(al, fare, l);
@@ -110,7 +110,7 @@ function wait(type: number, upTo = Infinity): number { const t = s!.state.types[
 function ranks(): Rank[] {
   return s!.state.airlines.slice().sort((a, b) => b.value - a.value).map(a => ({ id: a.id, name: a.name, country: a.country, style: a.style, value: a.value, fleet: s!.fleetSize(a), pax: a.pax, margin: sum(a.op) / Math.max(1, sum(a.revenue)), mine: a.id === meId, rise: a.valueHist.length > 12 ? a.value - a.valueHist[a.valueHist.length - 13] : 0 }));
 }
-/** The plan, the rival and the deals in force, for the overview. */
+/** The target, the rival and the deals in force, for the overview. */
 function gameOf(): Full['game'] {
   const al = s!.byId.get(meId), p = play!; if (!al) return null; const t = p.target, r = s!.byId.get(p.rival);
   return {
@@ -124,7 +124,7 @@ function sendFull() {
   const gone = s!.byId.has(meId) ? null : st.closed.find(c => c.id === meId) ?? null;
   const full: Full = {
     day: st.day, me: describe(), ended: gone && { name: gone.name, reason: gone.reason, peak: gone.peak, founded: gone.founded, closed: gone.closed, years: gone.years }, legs, airportPax: Int32Array.from(st.airportYear.map((x, i) => x || (st.fresh ? st.airportPax[i] : expectedPax(s!, i)))), airportWant: Int32Array.from(world.airports, (_, i) => expectedPax(s!, i)), slotUse: Float32Array.from(world.airports.map((_, i) => s!.slotLoad(i))), delay: Float32Array.from(st.air.delay), growth: Float32Array.from(world.airports.map((_, i) => growth(i))),
-    ranks: ranks(), news: st.news.slice(-120), goals: checkGoals(s!, play!, meId), ask: play!.open && { title: play!.open.title, text: play!.open.text, choices: play!.open.choices }, game: gameOf(), oil: s!.oil(), price: st.price, active: st.airlines.length, ever: st.airlines.length + st.closed.length, alone: !!st.alone, year: s!.year, worldPax: st.worldPax,
+    ranks: ranks(), news: st.news.slice(-120), goals: checkGoals(s!, play!, meId), game: gameOf(), oil: s!.oil(), price: st.price, active: st.airlines.length, ever: st.airlines.length + st.closed.length, alone: !!st.alone, year: s!.year, worldPax: st.worldPax,
   };
   sentMonth = s!.month; post({ ev: 'full', full }, [legs.buffer]);
 }
@@ -163,9 +163,8 @@ function step() {
   if (alive && !al) speed = 'pause';
   // A world event or a cash crisis brings the game down to a pace you can react to.
   else if (slow && speed === 'fast' && (big || (al && al.stage === 2 && stage < 2))) speed = 'cruise';
-  // A decision stops the clock until it is taken.
-  const waiting = tick(s, play!, meId); if (waiting && (speed as Speed) !== 'pause') { resume = speed; speed = 'pause'; }
-  if (speed === 'fast' || s.month !== sentMonth || waiting || (alive && !al)) sendFull();
+  tick(s, play!, meId);
+  if (speed === 'fast' || s.month !== sentMonth || (alive && !al)) sendFull();
   const took = performance.now() - t0; sendTick(took);
   clearTimeout(timer); if (speed !== 'pause') timer = setTimeout(step, Math.max(10, PACE[speed] - took)) as unknown as number;
 }
@@ -179,14 +178,13 @@ const ops: Record<string, (...a: any[]) => unknown> = {
   },
   /** Founds the player's airline in the world that is open, the first one or another after the last one closed. */
   found(o: Begin) { if (s!.byId.has(meId)) return 'You already run an airline here.'; if (s!.state.airlines.length >= CFG.maxActive) return 'The world is full right now. Let some time pass and try again.'; const al = s!.found({ airport: o.airport, style: o.style, name: o.name || undefined, capital: o.capital, edge: o.edge, empty: true }); if (o.all) al.all = true; meId = al.id; play = newPlay(s!, Math.floor(s!.state.day * 7919 + al.id)); sendFull(); sendTick(); return null; },
-  load(text: string) { const o = JSON.parse(text); if (o.game !== 'airline-game' || !o.sim) throw new Error('This is not a saved game'); s = Sim.load(world, o.sim); meId = o.me; play = o.play ?? null;
-    // Games saved before there were plans and prizes: what is already reached pays nothing.
+  load(text: string) { const o = JSON.parse(text); if (o.game !== 'airline-game' || !o.sim) throw new Error('This is not a saved game'); s = Sim.load(world, o.sim); meId = o.me; play = o.play ?? null; if (play) delete play.open;
+    // Games saved before there were targets and prizes: what is already reached pays nothing.
     if (!play) { play = newPlay(s, s.state.seed + s.state.day); play.goals = o.goals ?? {}; checkGoals(s, play, meId, true); }
     speed = 'pause'; sendFull(); sendTick(); },
   save() { return JSON.stringify({ game: 'airline-game', version: 2, me: meId, play, sim: s!.save() }); },
-  speed(v: Speed) { if (play?.open && v !== 'pause') { resume = v; sendFull(); return; } speed = v; run(); sendTick(); },
+  speed(v: Speed) { speed = v; run(); sendTick(); },
   hold(v: boolean) { held = v; },
-  decide(n: number) { const said = decide(s!, play!, meId, n); speed = resume; resume = 'pause'; sendFull(); run(); sendTick(); return said; },
   /** Destinations from an airport. Without a type, every aircraft the airline could get today is tried. */
   find(from: number, type: number): RouteIdea[] { const al = s!.mine(meId), own = new Set(s!.fleetCount(al).keys()), all = world.aircraft.map((_, i) => i).filter(i => own.has(i) || s!.mayBuy(al.country, i) && s!.onOffer(al, i) > 0).filter(i => s!.freight(i) === (al.style === 'cargo' || type === -2 && [...own].every(t => s!.freight(t)))); return finder(s!, al, from, type >= 0 ? [type] : type === -2 ? [...own] : all, own).filter(f => !soldRoute(s!, play!, from, f.to)); },
   slow(v: boolean) { slow = v; },

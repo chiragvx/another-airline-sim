@@ -68,8 +68,6 @@ export interface Full {
   /** Seven numbers a leg: id, airline, airport, airport, type, flights a week, minutes in the air. */
   legs: Int32Array; airportPax: Int32Array; /** Passengers a year who would fly there if there were enough flights. */ airportWant: Int32Array; slotUse: Float32Array; delay: Float32Array; growth: Float32Array;
   ranks: Rank[]; news: News[]; goals: Goal[];
-  /** A decision that has stopped the clock. */
-  ask: { title: string; text: string; choices: { label: string; note: string }[] } | null;
   game: { plan: { kind: Target['kind']; text: string; prize: number; until: number; now: number; of: number } | null; kept: number; missed: number; streak: number; rival: { id: number; name: string; value: number } | null; deals: { kind: string; a: number; b: number; amount: number; until: number; started: boolean }[] } | null;
   oil: number; price: number; active: number; ever: number; worldPax: number; year: number;
   /** Nobody else will ever found an airline in this world. */

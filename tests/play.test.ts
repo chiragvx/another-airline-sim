@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Sim, world, months, stock, sum } from './helpers.ts';
-import { checkGoals, decide, finder, newPlay, tick } from '../src/sim/play.ts';
+import { checkGoals, finder, newPlay, tick } from '../src/sim/play.ts';
 import { balance } from '../src/sim/finance.ts';
 
 const start = (o: { year?: number; airport?: string; capital?: number; edge?: number; seed?: number } = {}) => { const s = new Sim(world, { seed: o.seed ?? 3, startYear: o.year ?? 1960 }), al = s.found({ airport: o.airport ?? 'DEL', style: 'regional', capital: o.capital ?? 10e6, empty: true, edge: o.edge ?? 0.3 }); return { s, al, p: newPlay(s, 7) }; };
@@ -25,18 +25,22 @@ test('flooding a route with seats loses money', () => {
     const at = Math.min(freq, 400); assert.equal(s.openRoute(al.id, 'DEL', to, T.id, at, 0.7) ?? null, null); months(s, 6); const l = s.legsOf(al)[0]; assert.ok(l.avg < 0, `${year} earns ${l.avg}`); assert.ok(sum(al.op, 5) < 0); console.log(year, at, 'flights a week, load', l.load.toFixed(2), 'a month', Math.round(l.avg));
   }
 });
-test('every decision can be taken, the books still balance, and a saved game carries on the same', () => {
+test('a target is set without asking, the books still balance, and a saved game carries on the same', () => {
   const kinds = new Set<string>();
   for (const seed of [1, 2]) {
     const { s, al, p } = start({ seed, capital: 40e6, airport: 'BOM', edge: 0.6 });
     for (let i = 0; i < 110 && s.byId.has(al.id); i++) {
       const own = new Set(s.fleetCount(al).keys()), types = own.size ? [...own] : world.aircraft.map((_, t) => t).filter(t => !s.freight(t) && s.mayBuy('IN', t) && s.onOffer(al, t) > 0);
       if (i % 3 === 0 && s.fleetSize(al) < 9) { const f = finder(s, al, al.bases[0], types, own)[0]; if (f) { s.getAircraft(al.id, world.aircraft[f.type].id, 1, 'lease'); s.openRoute(al.id, 'BOM', world.airports[f.to].iata, world.aircraft[f.type].id, Math.min(f.freq, 7)); } }
-      s.stepMonth(); checkGoals(s, p, al.id); if (tick(s, p, al.id)) { kinds.add(p.open!.kind); assert.ok(!/NaN|undefined/.test(JSON.stringify(p.open))); assert.ok(decide(s, p, al.id, i % p.open!.choices.length)); assert.equal(p.open, null); }
+      s.stepMonth(); checkGoals(s, p, al.id); tick(s, p, al.id); if (p.target) kinds.add(p.target.kind); assert.ok(!/NaN|undefined/.test(JSON.stringify(p))); assert.ok(!('open' in p));
       if (!s.byId.has(al.id)) break; const b = balance(al); assert.ok(Math.abs(b.gap) < 1 + 1e-9 * b.totalAssets, `books out by ${b.gap}`);
     }
     if (!s.byId.has(al.id)) continue;
-    const s2 = Sim.load(world, s.save()), p2 = JSON.parse(JSON.stringify(p)); for (let i = 0; i < 8; i++) { for (const [x, q] of [[s, p], [s2, p2]] as const) { x.stepMonth(); if (tick(x, q, al.id)) decide(x, q, al.id, 0); } } assert.equal(s.byId.get(al.id)?.cash, s2.byId.get(al.id)?.cash); assert.deepEqual(JSON.parse(JSON.stringify(p)), JSON.parse(JSON.stringify(p2)));
+    const s2 = Sim.load(world, s.save()), p2 = JSON.parse(JSON.stringify(p)); for (let i = 0; i < 8; i++) { for (const [x, q] of [[s, p], [s2, p2]] as const) { x.stepMonth(); tick(x, q, al.id); } } assert.equal(s.byId.get(al.id)?.cash, s2.byId.get(al.id)?.cash); assert.deepEqual(JSON.parse(JSON.stringify(p)), JSON.parse(JSON.stringify(p2)));
   }
-  assert.ok(kinds.size >= 9, [...kinds].join()); console.log([...kinds].join(' '));
+  assert.ok(kinds.size >= 3, [...kinds].join()); console.log([...kinds].join(' '));
+});
+test('a game saved while a decision was waiting drops the question and carries on', () => {
+  const { s, al, p } = start({ capital: 40e6, airport: 'BOM', edge: 0.6 }), f = finder(s, al, al.bases[0], world.aircraft.map((_, t) => t).filter(t => !s.freight(t) && s.mayBuy('IN', t) && s.onOffer(al, t) > 0), new Set())[0]; s.getAircraft(al.id, world.aircraft[f.type].id, 1, 'lease'); s.openRoute(al.id, 'BOM', world.airports[f.to].iata, world.aircraft[f.type].id, 5);
+  months(s, 3); const old = JSON.parse(JSON.stringify({ ...p, next: 0, last: { plan: 1 }, eventDay: 0, open: { kind: 'press', title: 'x', text: 'x', choices: [{ label: 'x', note: 'x' }], data: { cost: 1 } } })), cash = al.cash; tick(s, old, al.id); assert.ok(!('open' in old)); assert.ok(old.target); assert.equal(al.cash, cash); s.stepMonth(); tick(s, old, al.id); assert.ok(s.byId.has(al.id));
 });
