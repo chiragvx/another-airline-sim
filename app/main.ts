@@ -84,11 +84,11 @@ function onFull(f: Full) {
   const first = !S.F; S.F = f; const m = S.me = f.me; if (first) showTint(); document.body.classList.add('playing'); document.body.classList.toggle('owner', !!m);
   const n = world.airports.length, mine = new Map<number, number>(); for (const r of m?.routes ?? []) { const k = Math.min(r.a, r.b) * n + Math.max(r.a, r.b); mine.set(k, (mine.get(k) ?? 0) + (r.pax ? r.profit : 0)); }
   map.country = m?.country ?? ''; map.base = m?.base ?? -1; map.timetable(f.legs, m?.id ?? -1, mine, f.airportWant); light();
-  const big = (x: Full['news'][0]) => x.al === null || x.al === m?.id || f.active <= 12 && /starts flying|is founded/.test(x.text); for (const x of f.news) if (x.day > seenNews && !first && big(x)) toast(told(x.text), /closes|rescued|You missed|You broke|breaks down/.test(x.text)); seenNews = f.news.reduce((d, x) => Math.max(d, x.day), seenNews);
+  const big = (x: Full['news'][0]) => x.al === null || x.al === m?.id || f.active <= 12 && /starts flying|is founded/.test(x.text); for (const x of f.news) if (x.day > seenNews && !first && big(x)) toast(told(x.text), /closes|rescued|You broke|breaks down/.test(x.text)); seenNews = f.news.reduce((d, x) => Math.max(d, x.day), seenNews);
   $('#name').textContent = m?.name ?? 'No airline yet'; $('#cash').classList.toggle('bad', !!m?.stage); $('#cash b').textContent = m ? cash(m.cash) : '–'; $('#value b').textContent = m ? cash(m.value) : '–'; $('#rank b').textContent = m ? `${m.rank} of ${f.active}` : '–'; $('#count b').textContent = String(f.active);
   const wire = f.news.slice(-40).reverse().filter(x => x.al === null || x.al === m?.id || /starts flying|closes|is founded/.test(x.text)).slice(0, 4); put($('#wire'), wire.length ? html`${wire.map(x => html`<span><time>${date(x.day, true)}</time> ${told(x.text)}</span>`)}` : html`<span>No news yet. Nobody flies.</span>`);
   drawRail(); hud(); refresh(); const y = f.year; if (y > savedYear) { if (savedYear) void save(); savedYear = y; }
-  if (f.ended && !endedShown) { endedShown = true; if (MINE.has(pageOf(at.k)?.rail ?? at.k)) go('map'); endGame(); } else if (f.ask) decision();
+  if (f.ended && !endedShown) { endedShown = true; if (MINE.has(pageOf(at.k)?.rail ?? at.k)) go('map'); endGame(); }
 }
 
 // ---------- the map and what floats over it ----------
@@ -100,7 +100,7 @@ function hud() {
   const el = $('#hud'), m = S.me, f = S.F; if (!f || at.k !== 'map') return; const a = alerts(), step = (n: number, done: boolean, t: string) => html`<li class="${done ? 'done' : ''}"><span class="tickbox">${done ? '×' : n}</span>${t}</li>`;
   put(el, picking ? html`<h3>Pick a home city</h3><p>Click any city on the map.</p><button data-do="stopPick">Back to the form</button>` : !m ? html`<h3>${f.active ? `${plural(f.active, 'airline')} in this world` : 'An empty world'}</h3><p>${f.active ? 'None of them is yours yet.' : `It is ${f.year}. ${plural(world.airports.filter(a => a.open <= f.year && !(a.close && a.close <= f.year)).length, 'airport')}, and no airline has ever flown.`} ${f.alone ? 'Nobody will start one but you.' : f.active ? '' : 'Be the first, or start the clock and watch who shows up.'}</p><button class="main wide-b" data-go="found">Found an airline</button><p class="quiet">Or click a city to look around.</p>`
     : !m.routes.length || !m.months && !m.pax && S.T?.speed === 'pause' ? html`<h3>First flight</h3><ol class="steps">${step(1, true, `${m.name} exists, with ${cash(m.cash)}`)}${step(2, !!m.routes.length, 'Open a route. The plane is leased with it')}${step(3, false, 'Start the clock and see who turns up')}</ol>${m.routes.length ? html`<button class="main wide-b" data-speed="cruise">Start the clock</button>` : html`<div class="row"><button class="main" data-go="finder">See what pays</button><button data-do="draw">Draw a route</button></div>`}`
-    : html`<h3>Needs you${a.length ? html` <b class="n">${a.length}</b>` : ''}</h3>${alertList(2)}${a.length > 2 ? html`<button class="link" data-go="hq">See all ${a.length}</button>` : ''}${f.game?.plan ? html`<h3 class="mid">Your plan</h3>${planBox()}` : ''}<div class="row"><button class="main" data-do="draw">Draw a route</button><button data-go="finder">Find one</button></div>`);
+    : html`<h3>Needs you${a.length ? html` <b class="n">${a.length}</b>` : ''}</h3>${alertList(2)}${a.length > 2 ? html`<button class="link" data-go="hq">See all ${a.length}</button>` : ''}${f.game?.plan ? html`<h3 class="mid">This year’s target</h3>${planBox()}` : ''}<div class="row"><button class="main" data-do="draw">Draw a route</button><button data-go="finder">Find one</button></div>`);
 }
 function showCard() {
   const el = $('#card'); el.hidden = !card; light(); if (!card) return; const m = S.me;
@@ -140,12 +140,6 @@ function search() {
 }
 
 // ---------- dialogs ----------
-/** A decision that has stopped the clock. */
-function decision() {
-  const q = S.F?.ask; if (!q || dlg.open || !$('#title').hidden || !$('#loading').hidden) return; const day = S.F!.day;
-  dialog(html`<p class="kick">Decision, ${date(day)}</p><h2>${q.title}</h2><p>${told(q.text)}</p><div class="stackb choices">${q.choices.map((c, i) => html`<button data-pick="${i}"><b>${told(c.label)}</b><span class="s">${told(c.note)}</span></button>`)}</div>`);
-  dlg.querySelectorAll<HTMLButtonElement>('[data-pick]').forEach(b => b.onclick = async () => { dlg.querySelectorAll<HTMLButtonElement>('[data-pick]').forEach(x => x.disabled = true); try { const said = await ask<string>('decide', Number(b.dataset.pick)); toast(told(said)); } catch (e) { toast((e as Error).message, true); } dlg.close(); nav.draw(); });
-}
 function amount(borrow: boolean) {
   const m = S.me!, max = borrow ? m.creditLeft : Math.max(0, Math.min(m.loans, m.cash)); dialog(html`<h2>${borrow ? 'Borrow' : 'Repay'}</h2><label for="l-x"><span class="t"><span>Amount</span><output id="l-o"></output></span><input type="range" id="l-x" min="1" max="100" value="50"></label><p class="quiet">${borrow ? 'Loans are paid back over ten years. Interest rises with your debt.' : 'Paying early saves interest.'}</p><div class="row"><button class="main" id="l-go">${borrow ? 'Borrow' : 'Repay'}</button></div>`);
   const f = (id: string) => dlg.querySelector<HTMLInputElement>('#' + id)!, x = () => max * Number(f('l-x').value) / 100 * (borrow ? 0.999 : 1), show = () => { f('l-o').textContent = cash(x()); }; dlg.oninput = show; show(); f('l-go').onclick = async () => { if (await act(borrow ? 'borrow' : 'repay', x())) { dlg.close(); nav.draw(); } };
@@ -167,7 +161,7 @@ async function download() {
 }
 function clear() { S.F = null; S.me = null; S.T = null; endedShown = false; seenNews = 0; savedYear = 0; card = null; showCard(); closePlan(); closePick(); reset(); trail = []; kept.findFrom = -1; kept.findWith = -1; at = { k: 'map', id: -1, top: 0 }; document.body.classList.remove('paged', 'playing', 'owner'); map.off = false; put(body, html``); hold('page', false); }
 function loading(text: string) { $('#loading').hidden = !text; $('#loading p').textContent = text; }
-async function restore(text: string, key = 'game-' + Date.now()) { loading('Opening your world'); try { clear(); gameKey = key; await ask('load', text); closeTitle(); go('map', -1, true); const m = S.me as Full['me']; if (m) map.look(m.base, 4); } catch (e) { toast((e as Error).message, true); void title(doors); } finally { loading(''); } decision(); }
+async function restore(text: string, key = 'game-' + Date.now()) { loading('Opening your world'); try { clear(); gameKey = key; await ask('load', text); closeTitle(); go('map', -1, true); const m = S.me as Full['me']; if (m) map.look(m.base, 4); } catch (e) { toast((e as Error).message, true); void title(doors); } finally { loading(''); } }
 function pickFile() { const f = $<HTMLInputElement>('#file'); f.value = ''; f.onchange = async () => { const x = f.files?.[0]; if (x) await restore(await x.text()); }; f.click(); }
 addEventListener('visibilitychange', () => { if (document.hidden) void save(); });
 const doors: Doors = {
@@ -180,7 +174,7 @@ const doors: Doors = {
 const pageLinks = (k: PageKey) => (d: DOMStringMap) => go(k, Number(d.id));
 const doing: Record<string, (d: DOMStringMap) => unknown> = {
   ...service.doing, ...partners.doing, fixFuel: () => fuel.fix(), parcel: () => cargo.parcel(), let: d => lets.open(Number(d.id)), letNew: () => lets.open(), back, closeCard: () => { card = null; showCard(); }, closePlan, flip: () => plan?.flip(), stopPick: () => go('found'),
-  route: pageLinks('route'), plane: pageLinks('plane'), type: pageLinks('type'), airport: pageLinks('airport'), airline: pageLinks('airline'), airportCard: d => openCard(Number(d.id)), decide: () => decision(), draw: () => startPlan({ a: S.me?.base ?? -1, b: -1 }),
+  route: pageLinks('route'), plane: pageLinks('plane'), type: pageLinks('type'), airport: pageLinks('airport'), airline: pageLinks('airline'), airportCard: d => openCard(Number(d.id)), draw: () => startPlan({ a: S.me?.base ?? -1, b: -1 }),
   routeFrom: d => { const i = Number(d.id), m = S.me; void startPlan(m && m.country !== city(i).country ? { a: m.base, b: i } : { a: i, b: -1 }); }, foundAt: d => { draft.at = Number(d.id); go('found'); },
   routeTo: d => openOrPlan(Number(d.a), Number(d.b)), seeRoute: d => { const r = S.me?.routes.find(r => r.id === Number(d.id)); go('map'); if (r) map.frame(r.a, r.b); }, seeAirport: d => { go('map'); map.look(Number(d.id), 6); void openCard(Number(d.id)); }, seeAirline: async d => { const info = await ask<AirlineInfo | null>('airline', Number(d.id)); if (!info) return; go('map'); card = { kind: 'airline', info }; showCard(); map.look(info.base, 2.2, true); },
   whyLeave: d => { const r = S.me?.routes.find(r => r.id === Number(d.id)); if (r) void service.why(r); }, serveRoute: d => service.open(Number(d.id)), airlineView: d => { kept.airlines = d.id!; nav.draw(); },
@@ -213,7 +207,7 @@ document.addEventListener('keydown', e => {
   const x = RAIL.flatMap(g => g.items).find(x => x.key === e.key.toLowerCase()); if (x && (S.me || !MINE.has(x.k))) { e.preventDefault(); go(x.k); }
 });
 dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
-// The clock runs again when the last window closes, unless a decision is still waiting.
+// The clock runs again when the last window closes.
 dlg.addEventListener('close', () => { hold('dialog', false); dlg.classList.remove('finding'); });
 put($('#lists'), html`<datalist id="airports">${world.airports.map((_, i) => html`<option value="${label(i)}"></option>`)}</datalist>`);
 map.timetable(new Int32Array(0), -1, new Map(), Float64Array.from(world.airports, a => a.target[0] * 8)); void ask('slow', prefs.slow); void title(doors);
