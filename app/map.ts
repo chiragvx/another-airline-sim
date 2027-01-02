@@ -15,7 +15,7 @@ export class WorldMap {
   private px: Float32Array; private py: Float32Array;
   /** Centre of the view, and screen pixels for each map unit. */
   private cx = X(78); private cy = Y(20); private k = 1; private w = 0; private h = 0; private dpr = 1;
-  private lines = new Map<number, Line>(); private flights: Flight[] = []; private others = new Path2D(); private otherKeys: number[] = []; private mineKeys = new Map<number, number>(); private picked = new Map<number, number>();
+  private lines = new Map<number, Line>(); private flights: Flight[] = []; private others = new Path2D(); private foes = new Path2D(); /** The rival, whose routes are dotted. */ foe = -1; private otherKeys: number[] = []; private mineKeys = new Map<number, number>(); private picked = new Map<number, number>();
   private pax: ArrayLike<number> = []; private mineAp = new Set<number>(); private dirty = true; private colors: Record<string, string> = {};
   /** Clock for the moving aircraft, in days. */
   private t = 0.3; pace = 0; showOthers = true; /** Stops drawing while a page covers the map. */ off = false; base = -1; chosen = -1; from = -1; country = '';
@@ -64,11 +64,12 @@ export class WorldMap {
 
   /** Takes the timetable: seven numbers a leg. `mine` maps my airport pairs to a profit. */
   timetable(legs: Int32Array, me: number, mine: Map<number, number>, pax: ArrayLike<number>) {
-    const n = this.world.airports.length; this.flights = []; this.others = new Path2D(); this.mineKeys = mine; this.pax = pax; this.most = 1e5; for (let i = 0; i < pax.length; i++) this.most = Math.max(this.most, pax[i]); this.mineAp.clear(); if (this.base >= 0) this.mineAp.add(this.base); const seen = new Set<number>();
+    const n = this.world.airports.length; this.flights = []; this.others = new Path2D(); this.foes = new Path2D(); this.mineKeys = mine; this.pax = pax; this.most = 1e5; for (let i = 0; i < pax.length; i++) this.most = Math.max(this.most, pax[i]); this.mineAp.clear(); if (this.base >= 0) this.mineAp.add(this.base); const seen = new Set<number>();
     for (const k of mine.keys()) { this.mineAp.add(Math.floor(k / n)); this.mineAp.add(k % n); }
     for (let i = 0; i < legs.length; i += 7) {
       const al = legs[i + 1], a = Math.min(legs[i + 2], legs[i + 3]), b = Math.max(legs[i + 2], legs[i + 3]), own = al === me, key = a * n + b, l = this.line(a, b), every = 7 / Math.max(1, legs[i + 5]);
       if (!own && !seen.has(key)) { seen.add(key); this.trace(this.others, l); }
+      if (al === this.foe) this.trace(this.foes, l);
       const first = (legs[i] * 0.618) % every, time = legs[i + 6] / 1440; this.flights.push({ line: l, first, every, time, mine: own, leg: legs[i] }, { line: this.line(b, a), first: (first + time * 1.3) % every, every, time, mine: own, leg: legs[i] });
     }
     this.otherKeys = [...seen]; this.dirty = true;
@@ -91,6 +92,7 @@ export class WorldMap {
       this.view(g, copy); g.strokeStyle = c.edge; g.lineWidth = 0.5 / this.k; g.stroke(this.grid); g.fillStyle = c.land; g.fill(this.land, 'evenodd'); const h = this.home.get(this.country); if (h) { g.save(); g.clip(h, 'evenodd'); g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = this.back ??= this.hatch(g); g.fillRect(0, 0, this.still.width, this.still.height); g.restore(); }
       g.strokeStyle = c.coast; g.lineWidth = 0.8 / this.k; g.stroke(this.land);
       if (this.showOthers) { g.strokeStyle = c.faint; g.lineWidth = 0.6 / this.k; g.globalAlpha = Math.max(0.1, Math.min(0.5, 260 / Math.max(300, this.otherKeys.length) * Math.sqrt(this.k))); g.stroke(this.others); g.globalAlpha = 1; }
+      if (this.foe >= 0) { g.strokeStyle = c.mine; g.lineWidth = 1.5 / this.k; g.setLineDash([1.5 / this.k, 4 / this.k]); g.stroke(this.foes); g.setLineDash([]); }
       if (this.picked.size) { g.strokeStyle = c.pick; g.lineWidth = 1.6 / this.k; g.beginPath(); for (const k of this.picked.keys()) this.trace(g, this.line(Math.floor(k / n), k % n)); g.stroke(); }
       for (const good of [true, false]) { g.strokeStyle = good ? c.mine : c.loss; g.lineWidth = 2.4 / this.k; g.setLineDash(good ? [] : [6 / this.k, 5 / this.k]); g.beginPath(); for (const [k, p] of this.mineKeys) if (p >= 0 === good) this.trace(g, this.line(Math.floor(k / n), k % n)); g.stroke(); } g.setLineDash([]);
     }

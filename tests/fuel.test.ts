@@ -9,9 +9,10 @@ function play(up: number, act: (s: Sim, al: Airline) => void = () => {}): number
   const at = (2014 - world.firstYear) * 12 + 2, w = { ...world, economy: { ...world.economy, oil: world.economy.oil.map((x, i) => i >= at ? world.economy.oil[at - 1] * up : x) } };
   const s = new Sim(w, { seed: 4, startYear: 2013 }), al = s.found({ airport: 'DEL', style: 'hub', capital: 600e6, strategy: { autopilot: true } }); months(s, 13); al.strategy.autopilot = false; act(s, al); s.touch(); months(s, 7); return sum(al.op, 5) / sum(al.revenue, 5);
 }
-test('a 40% jump hurts, and at least three answers help', () => {
+test('a 40% jump hurts, and a fixed price and slower flying help', () => {
   const calm = play(1), none = play(1.4), fixed = play(1.4, (s, al) => { assert.equal(fix(s, al, 0.5, 18), null); }), charge = play(1.4, (_, al) => { al.surcharge = 0.5; }), slow = play(1.4, (_, al) => { al.slow = true; }), all = play(1.4, (s, al) => { fix(s, al, 0.5, 18); al.surcharge = 0.5; al.slow = true; });
-  const say = { calm, none, fixed, charge, slow, all }; assert.ok(none < calm - 0.03, JSON.stringify(say)); assert.ok(fixed > none + 0.01 && charge > none + 0.005 && slow > none + 0.002 && all > Math.max(fixed, charge, slow), JSON.stringify(say)); assert.ok(play(0.7, (s, al) => { fix(s, al, 0.5, 18); }) < play(0.7), 'a fixed price is a mistake when fuel falls');
+  // A surcharge is not claimed to help: over six seeds its effect ran from -2.8 to +1.9 points of margin before the simulator change, and from -2.6 to +0.3 after it.
+  const say = { calm, none, fixed, charge, slow, all }; assert.ok(none < calm - 0.03, JSON.stringify(say)); assert.ok(fixed > none + 0.01 && slow > none + 0.002 && all > Math.max(fixed, charge, slow), JSON.stringify(say)); assert.ok(play(0.7, (s, al) => { fix(s, al, 0.5, 18); }) < play(0.7), 'a fixed price is a mistake when fuel falls');
 });
 test('banks fix at most 80%, prices end, and a saved game keeps them', () => {
   const s = new Sim(world, { seed: 2, startYear: 2026 }), al = s.found({ airport: 'BOM', style: 'hub', capital: 400e6 }); months(s, 3); assert.equal(fix(s, al, 0.5, 3), null); assert.match(fix(s, al, 0.4, 6)!, /at most/); assert.ok(Math.abs(fixedShare(s, al) - 0.5) < 1e-9);

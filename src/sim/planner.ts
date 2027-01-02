@@ -28,6 +28,10 @@ export const aircraftFor = (s: Sim, al: Airline, type: number, km: number, freq:
 
 /** One particular way to fly a route, instead of trying several. */
 export interface Look { freq: number; fare: number; when?: number; set?: Choice; img?: number; leg?: Leg; d?: number; via?: number }
+/** What a plan needs to know about a pair of airports whatever aircraft flies it. Kept while one airline compares types on one pair, because nothing changes in between. */
+interface Way { feed: number; room: number; sl: Float64Array; sb: Float64Array; seen: number }
+let way: Way | null = null; const WAY: Way = { feed: NaN, room: NaN, sl: new Float64Array(FREQS.length), sb: new Float64Array(FREQS.length), seen: 0 };
+const sameWay = <T>(run: () => T): T => { WAY.feed = WAY.room = NaN; WAY.seen = 0; way = WAY; try { return run(); } finally { way = null; } };
 /** Expected result of flying a route: revenue less every cost, for the best number of flights. */
 export function evaluate(s: Sim, al: Airline, a: number, b: number, type: number, maxAircraft: number, noise = 1, ownShare = 1, only?: Look): Plan | null {
   if (s.world.aircraft[type].freight) return cargoPlan(s, al, a, b, type, maxAircraft, noise, ownShare, only);
@@ -37,7 +41,7 @@ export function evaluate(s: Sim, al: Airline, a: number, b: number, type: number
   const base = s.demandNow[k] * s.stim[k] * s.eventFactor(k) * d.scale / 365 * al.optimism * noise;
   // Passengers this route could feed into flights the airline already has.
   let feed = 0;
-  for (const [hub, far] of [[a, cb], [b, ca]] as [number, number][]) {
+  if (way && way.feed === way.feed) feed = way.feed; else for (const [hub, far] of [[a, cb], [b, ca]] as [number, number][]) {
     const spokes = s.legsAt(al, hub).filter(l => !s.world.aircraft[l.type].freight); if (spokes.length < 2) continue;
     const step = Math.max(1, Math.floor(spokes.length / 25));
     for (let i = 0; i < spokes.length; i += step) {
@@ -47,6 +51,7 @@ export function evaluate(s: Sim, al: Airline, a: number, b: number, type: number
       feed += dk / 365 * step * (s.market.flights[kk] < 0.15 ? 0.3 : 0.25 / (1 + s.market.flights[kk])) * (al.style === 'lowcost' ? 0.35 : 1);
     }
   }
+  if (way) way.feed = feed;
   const wage = s.wage(al), A = s.state.air, lvl = (A.fee[a] + A.fee[b]) / 2, up = 1 - lost(s, a, b) * 0.5;
   const c = flightCost(t, km, seats, fuelOn(s, al, a, b, km), wage, crewFor(al), lvl, s.ageOf(al, type));
   const [wf, wh] = waiting(t, km, lateOf(s, a, b, only?.when)); c.fuel *= wf; c.crew *= wh; c.maint *= wh;
@@ -59,10 +64,13 @@ export function evaluate(s: Sim, al: Airline, a: number, b: number, type: number
   const own0 = only?.leg; if (own0 && own0.start <= s.state.day) { const f = own0.flown.freq / 7, [x, y] = s.market.scoreFor(al, f, s.fareRatio(al, own0.flown.fare, own0), heard(s, al, ca, cb, own0.id), belief(al, own0), own0.when); F0 = Math.max(0, F0 - f); SL0 = Math.max(0, SL0 - x); SB0 = Math.max(0, SB0 - y); SEATS = Math.max(0, SEATS - 2 * f * s.seats(al, own0.flown.type, own0)); }
   // Airlines plan for an average load. A player deciding alone is shown what the flights could really fill.
   const goal = s.loadGoal(al), most = al.player && !al.strategy.autopilot ? 0.93 : Math.min(0.92, goal + 0.06); let hold0: ReturnType<typeof carry> | undefined, best: Plan | null = null;
-  for (const f of only ? [only.freq] : FREQS) {
-    const ac = aircraftFor(s, al, type, km, f); if (!only && ac > maxAircraft && f > 2) break;
-    if (!only && (!s.slotFree(al, a, f) || !s.slotFree(al, b, f) || !s.pactFree(al, a, b, f))) break;
-    const fd = f / 7, [sl, sb] = s.market.scoreFor(al, fd, ratio, aw, img, only?.when);
+  let room = 0; if (!only) { room = way && way.room === way.room ? way.room : Math.min(s.slotRoom(al, a), s.slotRoom(al, b)); if (way) way.room = room; }
+  const fixed = aircraftFor(s, al, type, km, 1);
+  for (let n = 0; n < (only ? 1 : FREQS.length); n++) {
+    const f = only ? only.freq : FREQS[n], ac = fixed * f; if (!only && ac > maxAircraft && f > 2) break;
+    if (!only && (f > room || !s.pactFree(al, a, b, f))) break;
+    const fd = f / 7; let sl: number, sb: number;
+    if (way && way.seen > n) { sl = way.sl[n]; sb = way.sb[n]; } else { [sl, sb] = s.market.scoreFor(al, fd, ratio, aw, img, only?.when); if (way && way.seen === n) { way.sl[n] = sl; way.sb[n] = sb; way.seen = n + 1; } }
     const share = (1 - biz) * sl / (SL0 + sl) + biz * sb / (SB0 + sb);
     const seatsDay = 2 * fd * seats * up, all = base * (F0 + fd) / (F0 + fd + d.availHalf),
       // People the flights already there have no seats for would come too.
@@ -100,7 +108,7 @@ export function findRoutes(s: Sim, al: Airline, types: number[], maxAircraft: nu
       if (!s.mayFly(al, ca, cb) || s.flies(al, k, cargo)) continue;
       const bp = s.airportIn(al, cb); if (bp < 0) continue;
       const noise = Math.exp(rng.normal() * 0.18);
-      for (const t of types) { const p = evaluate(s, al, ap, bp, t, maxAircraft, noise, ownShare); if (p && (p.profit > 0 || orLeastBad)) out.push(p); }
+      sameWay(() => { for (const t of types) { const p = evaluate(s, al, ap, bp, t, maxAircraft, noise, ownShare); if (p && (p.profit > 0 || orLeastBad)) out.push(p); } });
     }
   }
   const like = bias(s, al, !!raw);
@@ -203,6 +211,8 @@ export function review(s: Sim, al: Airline): void {
     if (!sg.mayOpen) continue;
     const plans = findRoutes(s, al, [type], Math.min(spare, 6), Math.min(14, 2 + Math.ceil(spare * 1.5)), 0.5);
     for (const p of plans) { if (p.aircraft > spare + 0.02 || (al.player && s.shortBy(al, type, p.a, p.b, p.freq) > 0)) continue; if (!s.slotFree(al, p.a, p.freq) || !s.slotFree(al, p.b, p.freq) || !s.pactFree(al, p.a, p.b, p.freq, s.freight(type))) continue; s.openLeg(al, p.a, p.b, p.type, p.freq, 1); spare -= p.aircraft; if (spare < 0.12) break; }
+    // One aircraft that nobody finds work for would stop a small airline from ever getting a better one.
+    if (al.player && mayShed && spare > 0.9 && spare <= 1.2 + total * 0.02 && now - al.founded > 400 && s.fleetSize(al) > 1 && !legs.some(l => l.type === type && l.end > now + 60)) { const lot = al.fleet.find(l => l.type === type && !l.sub); if (lot) { s.dispose(al, lot, 1); continue; } }
     // Whatever still has no work goes back or is sold, a third at a time.
     if (mayShed && spare > 1.2 + total * 0.02 && now - al.founded > 400) { const lots = al.fleet.filter(l => l.type === type).sort((p, q) => Number(!!p.sub) - Number(!!q.sub) || p.built - q.built); let k = Math.ceil(spare / 3); for (const lot of lots) { const n = Math.min(k, lot.n); if (n > 0 && s.fleetSize(al) > n) { s.dispose(al, lot, n); k -= n; } } }
   }
@@ -215,7 +225,8 @@ export function review(s: Sim, al: Airline): void {
     // After a slump, parked aircraft come back faster than new ones are built.
     + (total < 0.9 * Math.max(0, ...al.years.slice(-5).map(q => q.fleet)) ? 0.6 : 0);
   const run = (m: number) => al.op.slice(-m).reduce((a, b) => a + b, 0) / Math.max(1, al.revenue.slice(-m).reduce((a, b) => a + b, 0)), good = Math.max(run(12), run(3) * 0.75);
-  const idle = [...have].reduce((a, [t]) => a + Math.max(0, s.spare(al, t)), 0);
+  // Managers look at whole aircraft without work. A few spare hours on each of several types cannot be put together.
+  const idle = [...have].reduce((a, [t]) => { const x = Math.max(0, s.spare(al, t)); return a + (al.player ? Math.floor(x + 0.1) : x); }, 0);
   const drive = cashDays < need || al.stage || purse(al) < sg.minCash ? 0 : clamp(0.5 + good * 11, sg.risk > 0.85 ? 1.5 : 0, 3) * s.mood;
   // A young airline with money in the bank adds its first few aircraft faster than a percentage would allow.
   al.growthCredit = clamp(al.growthCredit + Math.max(total, cashDays > need * 1.5 ? 6 : 0) * g / 12 * drive, 0, Math.max(2, total * 0.25));

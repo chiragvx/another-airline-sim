@@ -9,7 +9,7 @@ Double-click `airline-game.html`. It opens in your browser (use a current versio
 1. Press **New world** and pick a first year. The world opens with no airline in it. Look around, or start the clock and watch others appear from the second month on. You can also open a world where nobody else ever does.
 2. Press **Found an airline**, or click a city and found it there. You choose the name, the type, the money and how tough it is.
 3. Press **Watch** (one day in 20 seconds), **Cruise** (one day a second) or **Fast** (one month in about 2 seconds). Space pauses, and 1, 2 and 3 choose a speed.
-4. You start with the money you chose and nothing else. **Draw a route** by clicking two cities on the map, or use **Find a route** to compare every place you could fly to. The aircraft is leased with the route. Each year your backers set a target with a prize for reaching it. The game never stops to ask you something. **Managers** can take over fares and flights when the airline gets big. You can tell them what to prefer, avoid, only use or never use: a maker, a size, an engine, new or used aircraft, a kind of route or one aircraft type. Their page also keeps a record of everything they did, with the reason and the cost. **Money** has the income and the balance sheet.
+4. You start with the money you chose and nothing else. **Draw a route** by clicking two cities on the map, or use **Find a route** to compare every place you could fly to. The aircraft is leased with the route. The game never stops to ask you something. A few months after your first flights a **rival** boss takes an interest in you. They go after your best routes, and whoever carries more people after six months wins. Answer with fares, flights and campaigns on the route, challenge them on a route you share, bet against them or ask for peace on the **Rival** page. Once you are big enough you can **buy** another airline from its page. Big moments and every new year get a front page under **News**. **Managers** can take over fares and flights when the airline gets big. You can tell them what to prefer, avoid, only use or never use: a maker, a size, an engine, new or used aircraft, a kind of route or one aircraft type. Their page also keeps a record of everything they did, with the reason and the cost. **Money** has the income and the balance sheet.
 
 The list on the left opens a full page for airports, the aircraft market, airlines, news, your routes, fleet, goals, service, cabins, marketing, partners, loyalty, cargo, fuel, money and managers. Every list can be searched, filtered and sorted, and every row opens its own page. Press `/` to search everything, the letter beside a page to open it, and Esc to go back. Under **Game and settings** you can swap black and white.
 
@@ -31,6 +31,7 @@ This needs Node.js 22.18 or newer from https://nodejs.org. Open this folder in F
 
 The build also writes the same page to `public/index.html`, which is what Vercel serves (`vercel.json`). That folder is not committed.
 
+- `src/sim/story.ts`: the rival, fights and front pages. `play.ts` has the milestones, `deals.ts` takeovers and `rules.ts` the settings of a world.
 - `app/`: the map and screens. `main.ts` is the shell, `pages.ts` has every full page, `start.ts` opens worlds and founds airlines, `planner.ts` plans routes, and `table.ts` makes the lists. The simulation runs in its own worker, so neither blocks the other.
 - `src/sim/`: the simulation. All tunable numbers are in `config.ts`.
 - `data/hand/`: tables you can edit (airports, aircraft, events, country rules). Rebuilding the world after an edit needs the raw downloads: `npm run fetch` (needs Git Bash), then `npm run world` and `npm run map`.
@@ -45,6 +46,16 @@ Every aircraft is one record with its own id (`src/sim/planes.ts`). Only a facto
 ## An empty world
 
 A new world has no airlines (`empty` in `src/sim/sim.ts`). Leasing companies hold three times their usual stock, because nobody else has any aircraft. Airports carry only a little cargo and charter traffic and fill up as airlines grow, instead of following the known totals. Milestones about the world ranking wait until 30 airlines fly. The tests and the text tools can still open a world that is already full of airlines.
+
+## Runs
+
+The game is a simulator first. One page sets up the world (first year, how many other airlines, how fast travel grows, oil, shocks, takeovers), the airline (city, type, money, and how careful, far-flying, cheap and acquisitive it is) and how long to run. An airline can run itself, be run by hand, or be left out.
+
+- An airline that runs itself has `strategy.all` set. Its managers then also handle adverts, the loyalty programme, fuel deals, partners and cabins, with the same code as rivals. Without those it went bankrupt in two of four 30-year tests, and with them in none.
+- `src/sim/rules.ts` works out oil, moods and shocks from the seed and the settings alone, so they are not saved. The same settings and luck number give the same run. Real shocks end in 2026, and made-up ones follow.
+- Every year adds a line to `state.past` and to the airline's own history, which the page **The whole run** draws.
+- `node scripts/long-run.ts DEL 1960 150 hub` prints speed, save size and the state of the world every ten years.
+- A full modern world takes about 7 seconds a year on the test machine and 10 by 2100, a fifth of the airlines 2 to 6, and a world of your own under 1. New aircraft models stop with the data, so later decades fly today's types.
 
 ## Airports
 

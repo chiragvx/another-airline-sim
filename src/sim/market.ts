@@ -21,13 +21,14 @@ export class Market {
   /** Per pair: total scores and flights a day, for route planning. */
   readonly scoreL: Float32Array; readonly scoreB: Float32Array; readonly flights: Float32Array; readonly paid: Float32Array; readonly seatsOn: Float32Array;
   private topS: Float32Array; private topA: Int32Array; private topB: Int32Array; private topN: Uint8Array;
+  private readonly count: Int32Array; private readonly at: Int32Array;
   private pax: Float32Array[] = []; private rev: Float32Array[] = []; private solved = [false, false, false]; days = [0, 0, 0];
   private off = [0, 0, 0]; private got = [0, 0, 0];
   get offered() { return Math.max(...this.off); } get carried() { return Math.max(...this.got); }
   constructor(sim: Sim) {
     this.sim = sim; const N = this.N = sim.n, NN = N * N, T = CFG.demand.connPerMarket;
     this.scoreL = new Float32Array(NN); this.scoreB = new Float32Array(NN); this.flights = new Float32Array(NN); this.paid = new Float32Array(NN); this.seatsOn = new Float32Array(NN);
-    this.topS = new Float32Array(NN * T); this.topA = new Int32Array(NN * T); this.topB = new Int32Array(NN * T); this.topN = new Uint8Array(NN);
+    this.topS = new Float32Array(NN * T); this.topA = new Int32Array(NN * T); this.topB = new Int32Array(NN * T); this.topN = new Uint8Array(NN); this.count = new Int32Array(NN); this.at = new Int32Array(NN);
   }
   private attract(al: Airline, F: number, ratio: number, conn: number, aw: number, img: number, when?: number, late = al.punctual): [number, number] {
     if (when !== undefined) { const h = CFG.hours, c = aw / (1 + h.crowd * Math.max(0, F - 1)), [l, b] = this.attract(al, F, ratio, conn, 1, img, undefined, late); return [l * h.leisure[when] * c, b * h.business[when] * c]; }
@@ -69,7 +70,9 @@ export class Market {
       (byAl.get(l.al) ?? byAl.set(l.al, []).get(l.al)!).push(i);
     }
     // One-stop trips through one airline's own city.
-    const D = s.demandNow;
+    const D = s.demandNow, legA = new Int32Array(L), legB = new Int32Array(L), long = new Float64Array(L), often = new Float64Array(L), dist = s.demand.dist, delay = s.state.air.delay, most = CFG.demand.detourMax;
+    for (let i = 0; i < L; i++) { legA[i] = legs[i].a; legB[i] = legs[i].b; long[i] = s.legKm[legs[i].id]; often[i] = legs[i].flown.freq; }
+    let ends = new Int32Array(64);
     for (const [id, own] of byAl) {
       if (own.length < 3) continue;
       const al = s.byId.get(id)!, pen = al.style === 'lowcost' ? 1.9 : al.style === 'regional' ? 1.25 : 1;
@@ -77,14 +80,13 @@ export class Market {
       for (const i of own) { for (const c of [legs[i].a, legs[i].b]) (at.get(c) ?? at.set(c, []).get(c)!).push(i); }
       for (const [c, ls] of at) {
         if (ls.length < 3) continue;
-        for (let x = 0; x < ls.length; x++) for (let y = x + 1; y < ls.length; y++) {
-          const i = ls[x], j = ls[y], p = legs[i].a === c ? cityB[i] : cityA[i], q = legs[j].a === c ? cityB[j] : cityA[j];
-          if (p === q) continue;
-          const key = p < q ? p * N + q : q * N + p, dem = D[key]; if (dem < 400) continue;
-          const direct = s.demand.dist[key], via = s.legKm[legs[i].id] + s.legKm[legs[j].id];
-          if (via > direct * CFG.demand.detourMax) continue;
-          const F = Math.min(legs[i].flown.freq, legs[j].flown.freq) / 7 / (1 + s.state.air.delay[c] / 60);
-          const sc = F * Math.exp(-4 * Math.log((ratio[i] + ratio[j]) / 2) + al.image) / pen * (1.5 - via / direct * 0.5);
+        const size = ls.length, slow = 1 + delay[c] / 60, like = Math.exp(al.image) / pen; if (size > ends.length) ends = new Int32Array(size * 2); for (let x = 0; x < size; x++) ends[x] = legA[ls[x]] === c ? cityB[ls[x]] : cityA[ls[x]];
+        for (let x = 0; x < size; x++) for (let y = x + 1; y < size; y++) {
+          const p = ends[x], q = ends[y]; if (p === q) continue;
+          const key = p < q ? p * N + q : q * N + p; if (D[key] < 400) continue;
+          const i = ls[x], j = ls[y], direct = dist[key], via = long[i] + long[j];
+          if (via > direct * most) continue;
+          const F = Math.min(often[i], often[j]) / 7 / slow, r2 = ((ratio[i] + ratio[j]) / 2) ** 2, sc = F / (r2 * r2) * like * (1.5 - via / direct * 0.5);
           let n = this.topN[key], base = key * T, pos = -1;
           if (n < T) { pos = n; this.topN[key] = n + 1; }
           else { let lo = sc; for (let k = 0; k < T; k++) if (this.topS[base + k] < lo) { lo = this.topS[base + k]; pos = k; } }
@@ -101,25 +103,23 @@ export class Market {
       if (pos >= 0) { this.topS[base + pos] = sc; this.topA[base + pos] = t.i; this.topB[base + pos] = t.j; pairs.set(t.i * 65536 + t.j, t); this.joined = true; }
     }
     // Lay the trips out grouped by city pair.
-    const count = new Map<number, number>();
-    for (let i = 0; i < L; i++) { const k = s.pair(cityA[i], cityB[i]); count.set(k, (count.get(k) ?? 0) + 1); }
-    let K = L;
-    for (let k = 0; k < N * N; k++) if (this.topN[k]) { K += this.topN[k]; count.set(k, (count.get(k) ?? 0) + this.topN[k]); }
-    const M = this.mCount = count.size; this.K = K;
+    const count = this.count.fill(0), at = this.at, NN = N * N;
+    for (let i = 0; i < L; i++) count[s.pair(cityA[i], cityB[i])]++;
+    let K = L, M = 0; for (let k = 0; k < NN; k++) { const n = this.topN[k]; if (n) { K += n; count[k] += n; } if (count[k]) M++; }
+    this.mCount = M; this.K = K;
     this.mk = new Int32Array(M); this.mStart = new Int32Array(M + 1);
     this.l1 = new Int32Array(K); this.l2 = new Int32Array(K).fill(-1); this.sL = new Float32Array(K); this.sB = new Float32Array(K); this.f1 = new Float32Array(K); this.f2 = new Float32Array(K);
-    const keys = [...count.keys()].sort((a, b) => a - b), at = new Map<number, number>(); let pos = 0;
-    keys.forEach((k, m) => { this.mk[m] = k; this.mStart[m] = pos; at.set(k, pos); pos += count.get(k)!; }); this.mStart[M] = pos;
+    const keys = this.mk; let pos = 0; for (let k = 0, m = 0; k < NN; k++) if (count[k]) { keys[m] = k; this.mStart[m++] = pos; at[k] = pos; pos += count[k]; } this.mStart[M] = pos;
     for (let i = 0; i < L; i++) {
-      const l = legs[i], al = s.byId.get(l.al)!, k = s.pair(cityA[i], cityB[i]), p = at.get(k)!; at.set(k, p + 1);
+      const l = legs[i], al = s.byId.get(l.al)!, k = s.pair(cityA[i], cityB[i]), p = at[k]++;
       const F = l.flown.freq / 7, [sl, sb] = this.attract(al, F, ratio[i], 0, aw[i], img[i], l.when);
       this.l1[p] = i; this.sL[p] = sl; this.sB[p] = sb; this.f1[p] = s.usualFare(k) * ratio[i];
       this.flights[k] += F; this.seatsOn[k] += this.cap[i]; this.scoreL[k] += sl; this.scoreB[k] += sb; this.paid[k] += sl * ratio[i];
     }
     for (const k of keys) for (let x = 0; x < this.topN[k]; x++) {
-      const i = this.topA[k * T + x], j = this.topB[k * T + x], al = s.byId.get(legs[i].al)!, p = at.get(k)!; at.set(k, p + 1); const t = legs[i].al === legs[j].al ? undefined : pairs.get(i * 65536 + j);
+      const i = this.topA[k * T + x], j = this.topB[k * T + x], al = s.byId.get(legs[i].al)!, p = at[k]++; const t = legs[i].al === legs[j].al ? undefined : pairs.get(i * 65536 + j);
       if (t) { this.l1[p] = i; this.l2[p] = j; this.sL[p] = t.sl; this.sB[p] = t.sb; this.f1[p] = t.f1; this.f2[p] = t.f2; this.flights[k] += t.F * 0.35; this.scoreL[k] += t.sl; this.scoreB[k] += t.sb; this.paid[k] += t.sl * t.r; continue; }
-      const F = Math.min(legs[i].flown.freq, legs[j].flown.freq) / 7, r = (ratio[i] + ratio[j]) / 2 * 0.95, ka = s.legKm[legs[i].id], kb = s.legKm[legs[j].id];
+      const F = Math.min(legs[i].flown.freq, legs[j].flown.freq) / 7, r = (ratio[i] + ratio[j]) / 2 * 0.95, ka = long[i], kb = long[j];
       const pen = (al.style === 'lowcost' ? 1.9 : al.style === 'regional' ? 1.25 : 1) + ((ka + kb) / s.demand.dist[k] - 1) + s.state.air.delay[legs[i].a === legs[j].a || legs[i].a === legs[j].b ? legs[i].a : legs[i].b] / 120;
       const [sl, sb] = this.attract(al, F, r, pen, (aw[i] + aw[j]) / 2, (img[i] + img[j]) / 2), fare = s.usualFare(k) * r;
       this.l1[p] = i; this.l2[p] = j; this.sL[p] = sl; this.sB[p] = sb; this.f1[p] = fare * ka / (ka + kb); this.f2[p] = fare * kb / (ka + kb);

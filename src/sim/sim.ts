@@ -3,6 +3,7 @@ import type { Airline, Leg, Lot, PoolLot, State, StyleChange, Strategy, Closed }
 import { I, ITEMS } from './state.ts';
 import { CFG, RUNWAY_SLACK, STYLES, STYLE_IDS, FUTURE_GROWTH, REF_LOAD, clamp, lerpAt, type StyleId } from './config.ts';
 import { Demand } from './demand.ts';
+import { Fate, type Rules } from './rules.ts';
 import { Market } from './market.ts';
 import { FareTable, airportLevel, flightCost, fuelPrice, isWide, marketValue, rentAt, sellRate, servicePax, wageOf } from './costs.ts';
 import { Rng, dateOf, dayOf, distKm } from './util.ts';
@@ -14,6 +15,7 @@ import { handBack, lastDay, letsMonth, onShow, withdraw } from './lets.ts';
 import { adopt, aircraftNeeded, buildMany, convert, credit, pack, pass, scrap, stranded, unpack } from './planes.ts';
 import { cargoDays, cargoHome, cargoMonth, cargoQuota, freshCargo, withFreighters, type Flow } from './cargo.ts';
 import { gone, partnersMonth, seedPartners } from './partners.ts';
+import { mergers } from './deals.ts';
 import { rivalClub, seedClubs } from './loyalty.ts';
 import { barrelAt, fuelOn, gapMonth, localPrice, rivalsFix, surcharge, warn } from './fuel.ts';
 import { arrived, follow, money, netOf, sheet, watch } from './managers.ts';
@@ -30,6 +32,8 @@ const zeros = () => new Array(ITEMS).fill(0) as number[];
 
 export class Sim {
   readonly world: World; readonly n: number; state: State; rng: Rng;
+  /** Oil, moods and shocks, as the world's settings have them. */
+  fate!: Fate;
   readonly demand: Demand; readonly market: Market;
   readonly cityOf: number[]; readonly countryIdx: Map<string, number>; private readonly real: Set<string>;
   /** Share of each pair's travellers who fly for work, and yearly trips by country. */
@@ -41,25 +45,27 @@ export class Sim {
   private fares!: FareTable; private partnerCache = new Map<number, number[]>(); private evDay = -1; private evs: { f: number; c: Set<string> | null; r: string[] | null }[] = []; private evKey = ''; private evCache = new Map<number, number>();
   year = 1960; month = 0; monthDays = 31; yearFrac = 1960; mood = 1; sell = 0.13; dirty = true; private pairFare = new Map<number, number>();
 
-  constructor(world: World, opts: { seed?: number; startYear?: number; state?: State; /** Opens the world with no airline in it. */ empty?: boolean; /** In an empty world, false keeps other airlines from ever being founded. */ rivals?: boolean } = {}) {
+  constructor(world: World, opts: { seed?: number; startYear?: number; state?: State; /** Opens the world with no airline in it. */ empty?: boolean; /** In an empty world, false keeps other airlines from ever being founded. */ rivals?: boolean; rules?: Rules } = {}) {
     this.world = withFreighters(world); this.n = world.cities.length; this.demand = new Demand(world);
     this.cityOf = world.airports.map(a => a.city); this.countryIdx = new Map(world.countries.map((c, i) => [c.code, i])); this.real = new Set(world.realNames);
     const NN = this.n * this.n; this.demandNow = new Float32Array(NN); this.base = new Float32Array(NN); this.stim = new Float32Array(NN).fill(1);
     this.biz = new Float32Array(NN); for (let a = 0; a < this.n; a++) for (let b = a + 1; b < this.n; b++) this.biz[a * this.n + b] = this.demand.business(a, b);
     this.fuelAt = world.airports.map(a => { const c = world.countries[this.countryIdx.get(world.cities[a.city].country)!]; return localPrice(c.code, c.fuelTax); });
     this.slotUse = new Float64Array(world.airports.length); this.market = new Market(this);
-    if (opts.state) { this.state = opts.state; adopt(this.state, world.aircraft.length); this.rng = new Rng(0); this.rng.s = this.state.rng; for (const [k, v] of this.state.stim) this.stim[k] = v; this.restore(); }
+    if (opts.state) { this.state = opts.state; this.settings(); adopt(this.state, world.aircraft.length); this.rng = new Rng(0); this.rng.s = this.state.rng; for (const [k, v] of this.state.stim) this.stim[k] = v; this.restore(); }
     else {
       const seed = opts.seed ?? 1, y = opts.startYear ?? 1960; this.rng = new Rng(seed);
       this.state = { version: 1, seed, rng: seed, day: dayOf(y), startYear: y, nextAirline: 1, nextLeg: 1, airlines: [], legs: [], closed: [], names: [], types: world.aircraft.map(() => ({ rate: 0, made: 0, queue: [], active: 0, serial: 0, scrapped: 0 })), pool: [], planes: {}, nextPlane: 1, regs: {}, stim: [], fareLevel: {}, airportPax: world.airports.map(() => 0), airportYear: world.airports.map(() => 0), air: undefined as unknown as State['air'], oil: [], mood: [], rate: [], price: 1, priceBy: {}, unmet: 1, monthAsked: 0, monthFlown: 0, costFuel: 0, worldRpk: [], worldPax: 0, paxYear: {}, news: [], tight: 1 };
+      if (opts.rules) { this.state.rules = opts.rules; if (!(opts.rules.airlines > 0)) this.state.alone = true; } this.settings();
       this.state.air = freshAir(this); this.calendar(); this.state.costFuel = this.state.slowFuel = this.barrel; this.economy(); airportMonth(this, true); this.state.air.other = this.state.air.other.map((_, i) => expectedMoves(this, i) * CFG.slots.otherLeast); this.state.cargo = freshCargo(this); if (opts.empty) { this.state.fresh = true; if (opts.rivals === false) this.state.alone = true; this.lessors(3); } else this.populate(); airportMonth(this, true); cargoMonth(this, true); this.settle(); seedClubs(this); seedPartners(this); this.dirty = true;
     }
   }
+  private settings() { const s = this.state, r = s.rules; this.fate = new Fate(this.world, s.seed, s.startYear, r); if (r && r.growth !== 1) this.demand.pace = { from: Math.floor(s.startYear / 5) * 5, growth: r.growth }; }
   // ---------- small lookups ----------
   pair(a: number, b: number) { return a < b ? a * this.n + b : b * this.n + a; }
   private calendar() { const d = dateOf(this.state.day); this.year = d.y; this.month = d.m; this.monthDays = dayOf(d.y, d.m + 1) - dayOf(d.y, d.m); this.yearFrac = d.y + d.m / 12; }
   private get mi() { return (this.year - this.world.firstYear) * 12 + this.month; }
-  oil(): number { const h = this.world.economy.oil, i = this.mi; return i < h.length ? h[i] : this.state.oil[i - h.length] ?? h[h.length - 1]; }
+  oil(): number { const h = this.world.economy.oil, i = this.mi; return this.fate.oil(i, i < h.length ? h[i] : this.state.oil[i - h.length] ?? h[h.length - 1]); }
   private rate(): number { const h = this.world.economy.realRate, i = this.mi; return i < h.length ? h[i] : this.state.rate[i - h.length] ?? 0.02; }
   /** Cargo demand of the year, worked out once. */
   flow?: Flow; busiest?: { year: number; list: number[] };
@@ -289,7 +295,7 @@ export class Sim {
   }
   private events(tell: boolean): void {
     const d = this.evDay = this.state.day, list: typeof this.evs = []; let key = '';
-    for (const e of this.world.events) {
+    for (const e of this.fate.events(this.year)) {
       if (d < e.start || d > e.peakEnd + e.recoveryDays || e.demand === 1) continue;
       const f = d <= e.peakEnd ? e.demand : e.demand + (1 - e.demand) * Math.floor((d - e.peakEnd) / 15) * 15 / e.recoveryDays; key += e.id + f.toFixed(4);
       const p = e.scope[0]?.includes('~') ? e.scope[0].split('~').map(x => x === 'EUR' ? 'EU' : x === 'US' ? 'NA' : x) : null; list.push({ f, c: p || e.scope[0] === '*' ? null : new Set(e.scope), r: p });
@@ -299,7 +305,7 @@ export class Sim {
   }
   shutdown() { return this.evs.some(e => !e.c && !e.r && e.f < 0.65); }
   /** True while regulators keep an aircraft type on the ground. Not yet applied to schedules. */
-  grounded(type: number) { const id = this.world.aircraft[type].id, d = this.state.day; return this.world.events.some(e => e.grounds === id && d >= e.start && d < e.peakEnd); }
+  grounded(type: number) { const id = this.world.aircraft[type].id, d = this.state.day; return this.fate.events(this.year).some(e => e.grounds === id && d >= e.start && d < e.peakEnd); }
 
   // ---------- the month ----------
   /** Called by the market when a run of days is added up. */
@@ -387,7 +393,7 @@ export class Sim {
   /** Works out this month's fares and demand from saved state alone. */
   private prepare(): void {
     const w = this.world, yi = this.year - w.firstYear; this.ecoDay = this.state.day; this.wages.clear();
-    this.mood = yi < w.economy.mood.length ? w.economy.mood[yi] : this.state.mood[yi - w.economy.mood.length]; this.sell = sellRate(this.year);
+    this.mood = this.fate.mood(this.year, yi < w.economy.mood.length ? w.economy.mood[yi] : this.state.mood[yi - w.economy.mood.length]); this.sell = sellRate(this.year);
     this.fares = new FareTable(w, this.year, this.fareFuel); this.pairFare.clear(); this.partnerCache.clear();
     this.demand.at(this.yearFrac, this.base); this.pactFill();
     const N = this.n, cyc = clamp(this.mood, 0.8, 1.15) ** 0.5, se = w.cities.map(c => w.seasons[c.region][this.month] - 1 + (c.tourism === 3 ? (w.seasons[c.region][this.month] - 1) * 0.6 : 0));
@@ -414,6 +420,8 @@ export class Sim {
   book() { this.market.flush(); }
   /** Call after changing something from outside. */
   later() { this.dirty = true; }
+  /** Brings the market up to date if something changed, so that saving now and playing on give the same game. */
+  fresh() { this.refresh(); }
   touch() { this.dirty = true; this.refresh(); }
   private refresh() { if (!this.dirty) return; for (const al of this.state.airlines) if (al.player) fitCabins(this, al); this.market.build(); this.builtDay = this.state.day; this.dirty = false; }
   private builtDay = 0; private ecoDay = 0;
@@ -427,11 +435,17 @@ export class Sim {
     s.day++; this.check.maxActive = Math.max(this.check.maxActive, s.airlines.length);
   }
   private monthStart() {
-    this.closeMonth(); const s = this.state; this.prune(); for (const l of s.legs) this.apply(l); this.factories(); this.economy(); airportMonth(this); cargoMonth(this); this.parcels(); letsMonth(this); partnersMonth(this); for (const al of this.state.airlines) rivalClub(this, al); rivalsFix(this); warn(this); this.entries();
+    this.closeMonth(); const s = this.state; this.prune(); for (const l of s.legs) this.apply(l); this.factories(); this.economy(); airportMonth(this); cargoMonth(this); this.parcels(); letsMonth(this); partnersMonth(this); for (const al of this.state.airlines) rivalClub(this, al); rivalsFix(this); warn(this); mergers(this); this.entries(); if (this.month === 0) this.remember();
     // Passengers notice the airline's size once a month, so a loaded game sees the same as this one.
     for (const al of s.airlines) if (al.edge) { al.size = this.fleetSize(al); this.dirty = true; }
   }
   stepMonth() { const m = this.state.day; do this.stepDay(); while (dateOf(this.state.day).d !== 1); return this.state.day - m; }
+  /** Writes down what the year that just ended was like. */
+  private remember() {
+    const s = this.state, a = s.airlines, best = a.reduce<Airline | null>((m, x) => !m || x.value > m.value ? x : m, null), y = this.year - 1; let planes = 0, pax = 0; for (const x of a) { planes += this.fleetSize(x); if (x.style !== 'cargo') pax += x.years[x.years.length - 1]?.pax ?? 0; }
+    (s.past ??= []).push({ y, airlines: a.length, planes, pax: Math.round(pax), oil: Math.round(this.oil()), price: Math.round(s.price * 1000) / 1000, top: best?.name ?? '', worth: Math.round(best?.value ?? 0) });
+    for (const p of this.players) (p.places ??= []).push([y, a.filter(x => x.value > p.value).length + 1]);
+  }
   private prune() { const d = this.state.day; const gone = this.state.legs.filter(l => l.end <= d); if (!gone.length) return; for (const l of gone) { this.slot(l, -l.freq); this.keep(l, -l.freq); delete this.legKm[l.id]; } this.state.legs = this.state.legs.filter(l => l.end > d); this.reindex(); this.dirty = true; }
   private reindex() { this.legIndex.clear(); this.pairOf.clear(); for (const l of this.state.legs) this.index(l); }
   private restore() { this.players = this.state.airlines.filter(a => a.player); this.byId = new Map(this.state.airlines.map(a => [a.id, a])); this.reindex(); for (const l of this.state.legs) this.slot(l, l.freq); this.calendar(); if (!this.state.air) { this.state.air = freshAir(this); airportMonth(this, true); } if (!this.state.cargo) cargoMonth(this, true); }
@@ -498,7 +512,7 @@ export class Sim {
     const g = clamp(a > 0 ? (b / a) ** 0.2 - 1 : 0.05, 0, 0.18); this.growthCache.set(key, g); return g;
   }
   /** How many airlines the world has room for: 60 in 1960, reaching the limit as traffic grows. */
-  potential(): number { let v = 0, z = 0; const c = this.world.cities; for (let i = 0; i < this.n; i++) { z += c[i].od[0]; v += this.demand.origin(i, Math.floor(this.yearFrac / 5) * 5) * (1 - (this.yearFrac / 5) % 1) + this.demand.origin(i, Math.floor(this.yearFrac / 5) * 5 + 5) * ((this.yearFrac / 5) % 1); } return Math.min(CFG.maxComputer, Math.round(CFG.openingAirlines * (v / z) ** 0.42)); }
+  potential(): number { let v = 0, z = 0; const c = this.world.cities; for (let i = 0; i < this.n; i++) { z += c[i].od[0]; v += this.demand.origin(i, Math.floor(this.yearFrac / 5) * 5) * (1 - (this.yearFrac / 5) % 1) + this.demand.origin(i, Math.floor(this.yearFrac / 5) * 5 + 5) * ((this.yearFrac / 5) % 1); } const all = Math.min(CFG.maxComputer, Math.round(CFG.openingAirlines * (v / z) ** 0.42)), part = this.state.rules?.airlines ?? 1; return part >= 1 ? all : Math.max(part > 0 ? 2 : 0, Math.round(all * part)); }
   private pickStyle(country: string, size: number): StyleId { const y = this.year, lc = clamp((y - 1972) / 40, 0, 1) * 0.36 + 0.07, pr = size > 2 || this.gdp(country) > 15000 ? 0.2 : 0.1; return STYLE_IDS[this.rng.weighted([lc, 0.38, 0.24, pr, 0])]; }
   private entries(): void {
     if (this.state.alone) return; const s = this.state, comp = s.airlines.filter(a => !a.player).length, room = Math.min(this.potential(), CFG.maxComputer) - comp; if (room <= 0 || s.airlines.length >= CFG.maxActive) return;
@@ -531,8 +545,18 @@ export class Sim {
   close(al: Airline, reason: string) {
     lastDay(this, al); for (const x of al.shop ?? []) this.toPool(x.lot.type, x.lot.built, x.lot.ids); delete al.shop;
     for (const l of al.fleet) if (this.yearFrac - l.built < 25) this.toPool(l.type, l.built, l.ids); else scrap(this.state, l.ids); al.fleet = [];
-    const c: Closed = { id: al.id, name: al.name, country: al.country, style: al.style, player: al.player, founded: al.founded, closed: this.state.day, peak: Math.round(al.peak), reason, years: al.years }; this.state.closed.push(c); this.news(`${al.name} closes: ${reason}`, al.id); this.remove(al);
+    const c: Closed = { id: al.id, name: al.name, country: al.country, style: al.style, player: al.player, founded: al.founded, closed: this.state.day, peak: Math.round(al.peak), reason, years: al.years, ...(al.places ? { places: al.places } : {}) }; this.state.closed.push(c); this.news(`${al.name} closes: ${reason}`, al.id); this.remove(al);
   }
+
+  /** Somebody founds an airline in a given city, with a given sum. Nothing comes of it where no route could pay. */
+  challenger(ap: number, style: StyleId, capital: number): Airline | null { if (ap < 0 || this.state.alone || this.state.airlines.length >= CFG.maxActive) return null; const al = this.newAirline(this.world.cities[this.cityOf[ap]].country, ap, style, capital, false); this.launch(al); this.touch(); return this.byId.get(al.id) ?? null; }
+  /** Passes a route to another airline, if that airline may fly it and does not already. */
+  hand(l: Leg, to: Airline): boolean {
+    const ca = this.cityOf[l.a], cb = this.cityOf[l.b]; if (!this.mayFly(to, ca, cb) || this.flies(to, this.pair(ca, cb), this.freight(l.type))) return false;
+    this.slot(l, -l.freq); l.al = to.id; l.locked = false; this.slot(l, l.freq); this.reindex(); return true;
+  }
+  /** An airline disappears into another one. What it owned has already moved. */
+  gone(al: Airline, reason: string) { this.state.closed.push({ id: al.id, name: al.name, country: al.country, style: al.style, player: al.player, founded: al.founded, closed: this.state.day, peak: Math.round(al.peak), reason, years: al.years, ...(al.places ? { places: al.places } : {}) }); this.news(`${al.name} is ${reason}`, null); this.remove(al); }
 
   // ---------- changing airline type ----------
   changeCost(al: Airline, to: StyleId) { const low = STYLES[to].image < al.image, c = low ? CFG.change.toLow : CFG.change.toHigh, cabin = Math.abs(STYLES[to].density - al.density) > 0.03; let refit = 0; if (cabin) for (const l of al.fleet) refit += l.n * (isWide(this.world.aircraft[l.type]) ? c.wide : c.narrow); const n = Math.max(1, Math.min(12, al.revenue.length)), brand = al.revenue.slice(-12).reduce((a, b) => a + b, 0) * 12 / n * CFG.change.brandShare; return { refit, brand, total: refit + brand, low, cabin, months: cabin ? CFG.change.refitMonths : 0 }; }
@@ -597,7 +621,7 @@ export class Sim {
   private shopMonth(al: Airline) { const done = al.shop!.filter(x => x.until <= this.state.day); al.shop = al.shop!.filter(x => x.until > this.state.day); if (!al.shop.length) delete al.shop; for (const { lot, to } of done) { for (const i of lot.ids) convert(this.state, i, to); al.fleet.push({ ...lot, type: to }); if (al.player) this.news(`${this.state.planes[lot.ids[0]].r} is back as a cargo aircraft`, al.id); } if (done.length) { this.merge(al); this.dirty = true; } }
   /** What a parcel company pays against the normal price, for a share of an airline's cargo space over some years. */
   parcelOffer(al: Airline, share: number, years: number): { level: number; why: string | null } { const r = this.state.cargo!.past, now = r[r.length - 1] ?? 1, level = clamp((0.88 + 0.2 * (now - 1)) * (1 - 0.015 * (years - 1)) * (1 - 0.15 * Math.max(0, share - 0.25)), 0.6, 1.5) * clamp(0.6 + (al.punctual - 0.6) * 1.4, 0.7, 1.03), t = al.fleet.some(l => this.freight(l.type)); return { level, why: !t ? 'You need a cargo aircraft first' : al.parcel ? 'You already have a contract' : al.punctual < 0.75 ? 'They want at least 75% of your flights on time' : null }; }
-  signParcel(al: Airline, share: number, years: number): string | null { const o = this.parcelOffer(al, share, years); if (o.why) return o.why; if (![0.25, 0.5].includes(share) || !(years >= 1 && years <= 5)) return 'Choose a share and one to five years'; this.book(); al.parcel = { share, level: o.level, from: this.state.day, until: this.state.day + Math.round(years * 365.25) }; this.touch(); return null; }
+  signParcel(al: Airline, share: number, years: number): string | null { const o = this.parcelOffer(al, share, years); if (o.why) return o.why; if (![0.25, 0.5].includes(share) || !(years >= 1 && years <= 5)) return 'Choose a share and one to five years'; this.book(); al.parcel = { share, level: o.level, from: this.state.day, until: this.state.day + Math.round(years * 365.25) }; if (al.player) this.touch(); else this.later(); return null; }
   /** Contracts end, late airlines pay a fine, and some rivals sign their own. */
   private parcels() { for (const al of this.state.airlines) { const p = al.parcel; if (p) { if (al.punctual < 0.78 && al.last[I.CARGO]) { const f = al.last[I.CARGO] * p.share * 0.12; al.now[I.ONEOFF] += f; p.fined = (p.fined ?? 0) + f; } if (p.until <= this.state.day) { delete al.parcel; if (al.player) this.news('Your contract with the parcel company has ended', al.id); } } else if (al.style === 'cargo' && !al.player && al.id % 2 && this.month === 0) this.signParcel(al, al.id % 4 === 1 ? 0.25 : 0.5, 3); } }
   /** Why flights cannot leave in one part of the day, if they cannot. */

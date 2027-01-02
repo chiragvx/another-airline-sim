@@ -1,6 +1,6 @@
 import type { Sim } from './sim.ts';
 import type { Airline, Choice, Leg, Patch } from './state.ts';
-import { I } from './state.ts';
+import { I, byHand } from './state.ts';
 import type { AircraftData } from './world-types.ts';
 import { CFG, STYLES, clamp, lerpAt, type StyleId } from './config.ts';
 import { extrasPax, isWide } from './costs.ts';
@@ -86,7 +86,7 @@ export function serviceMonth(s: Sim, al: Airline): void {
   if (al.style === 'cargo') al.exp = clamp((al.punctual * 0.7 + al.safety * 0.3) * 100 - 30, 5, 100);
   const to = al.exp / 100; if (!(wait && to > al.image)) al.image = clamp(follow(al.image, to), 0.02, 1);
   // Fares follow the type of airline. Rivals also charge for service above what is usual for their type.
-  const goal = S.image + (al.player ? 0 : clamp((al.exp - (al.usual ??= al.exp)) / 100, -0.2, 0.2) * 0.6), tier = al.tier ??= al.image;
+  const goal = S.image + (byHand(al) ? 0 : clamp((al.exp - (al.usual ??= al.exp)) / 100, -0.2, 0.2) * 0.6), tier = al.tier ??= al.image;
   if (al.change) { if (al.change.low) al.tier = tier + (goal - tier) * CFG.change.toLow.imageStep; else if (!wait) al.tier = tier + (goal - tier) * CFG.change.toHigh.imageStep; } else al.tier = tier + (goal - tier) * 0.05;
   let fit = 0; for (const l of al.fleet) fit += screensFor(al.set, s.world.aircraft[l.type], s.year) * l.n; al.now[I.SERVICE] += fit;
 }
@@ -165,9 +165,9 @@ export function marketingMonth(s: Sim): void {
   const by = new Map<number, Map<string, number>>(), city = s.world.cities;
   for (const l of s.state.legs) { if (s.world.aircraft[l.flown.type].freight) continue; const m = by.get(l.al) ?? by.set(l.al, new Map()).get(l.al)!; for (const p of [l.a, l.b]) { const c = city[s.cityOf[p]].country; m.set(c, (m.get(c) ?? 0) + l.pax * 30.4 / (city[s.cityOf[l.a]].country === city[s.cityOf[l.b]].country ? 2 : 1)); } }
   for (const al of s.state.airlines) {
-    const pax = by.get(al.id) ?? new Map<string, number>(); let all = 0; for (const v of pax.values()) all += v; const rev = al.revenue.length ? al.revenue[al.revenue.length - 1] : 0, pot = al.player && !al.autoAds ? 0 : rev * M.rivals; let cost = 0;
+    const pax = by.get(al.id) ?? new Map<string, number>(); let all = 0; for (const v of pax.values()) all += v; const rev = al.revenue.length ? al.revenue[al.revenue.length - 1] : 0, pot = byHand(al) && !al.autoAds ? 0 : rev * M.rivals; let cost = 0;
     const spot = al.ads?.filter(c => c.kind === 'sponsor'); for (const c of new Set([...Object.keys(al.known), ...pax.keys(), ...Object.keys(al.spend ?? {})])) {
-      const k = al.known[c] ?? 0, n = pax.get(c) ?? 0, b = al.player && !al.autoAds ? al.spend?.[c] ?? 0 : all ? pot * n / all : 0; cost += b; const r = Math.min(0.9, adGain(s, c, b) + seenGain(s, n, c) + (spot?.some(q => q.country === c) ? M.sponsorGain : 0)), v = k - k * M.fade + (1 - k) * r;
+      const k = al.known[c] ?? 0, n = pax.get(c) ?? 0, b = byHand(al) && !al.autoAds ? al.spend?.[c] ?? 0 : all ? pot * n / all : 0; cost += b; const r = Math.min(0.9, adGain(s, c, b) + seenGain(s, n, c) + (spot?.some(q => q.country === c) ? M.sponsorGain : 0)), v = k - k * M.fade + (1 - k) * r;
       if (v > 0.005) al.known[c] = Math.round(v * 1e4) / 1e4; else delete al.known[c];
     }
     if (al.ads) { for (const c of al.ads) if (c.kind === 'sponsor') { cost += c.cost; c.paid = (c.paid ?? 0) + c.cost; } const done = al.ads.filter(c => c.until <= s.state.day); al.ads = al.ads.filter(c => c.until > s.state.day); for (const c of done) report(s, al, c); if (!al.ads.length) delete al.ads; }
@@ -214,13 +214,13 @@ export function leaving(s: Sim, al: Airline, l: Leg): Leaving {
 // ---------- rivals ----------
 /** Once a year a computer airline may try one different setting, and keeps it if it does better than its neighbours. */
 export function experiment(s: Sim, al: Airline): void {
-  if (al.player || al.change || al.style === 'cargo') return; const sum = (a: number[]) => a.slice(-12).reduce((x, y) => x + y, 0), mine = sum(al.op) / Math.max(1, sum(al.revenue)); let n = 0, t = 0; for (const o of s.state.airlines) if (o.style === al.style && o.revenue.length > 11) { n++; t += sum(o.op) / Math.max(1, sum(o.revenue)); } const gap = mine - (n ? t / n : 0);
+  if (byHand(al) || al.change || al.style === 'cargo') return; const sum = (a: number[]) => a.slice(-12).reduce((x, y) => x + y, 0), mine = sum(al.op) / Math.max(1, sum(al.revenue)); let n = 0, t = 0; for (const o of s.state.airlines) if (o.style === al.style && o.revenue.length > 11) { n++; t += sum(o.op) / Math.max(1, sum(o.revenue)); } const gap = mine - (n ? t / n : 0);
   if (al.trial) { const { key, was } = al.trial; if (gap < al.trial.gap) al.set[key] = was; delete al.trial; return; }
   if (al.years.length < 2 || al.stage || s.rng.next() > 0.3) return; const keys = Object.keys(al.set) as (keyof Choice)[], key = keys[s.rng.int(keys.length)], [lo, hi] = RANGE[al.style][key], to = al.set[key] + (s.rng.next() < 0.5 ? -1 : 1); if (to < lo || to > hi || key === 'screens' && to > screensMost(s.year)) return;
   al.trial = { key, was: al.set[key], gap }; al.set[key] = to;
 }
 /** Rivals change their cabins a few aircraft at a time. */
 export function cabinDrift(s: Sim, al: Airline): void {
-  if (al.player || al.change) return; const to = PITCH[al.set.legroom], d = to - al.density; if (Math.abs(d) < 1e-6) return; const step = clamp(d, -0.0055, 0.0055); al.density = Math.abs(d) <= 0.0055 ? to : al.density + step; let c = 0; for (const l of al.fleet) c += l.n * refitCost(s.world.aircraft[l.type]); al.now[I.ONEOFF] += c * Math.abs(step) / 0.065;
+  if (byHand(al) || al.change) return; const to = PITCH[al.set.legroom], d = to - al.density; if (Math.abs(d) < 1e-6) return; const step = clamp(d, -0.0055, 0.0055); al.density = Math.abs(d) <= 0.0055 ? to : al.density + step; let c = 0; for (const l of al.fleet) c += l.n * refitCost(s.world.aircraft[l.type]); al.now[I.ONEOFF] += c * Math.abs(step) / 0.065;
 }
 void lerpAt;
