@@ -1,18 +1,16 @@
 /**
- * The people and the long climb: a rival boss who answers what the player does, fights over single routes,
- * takeovers, chapters with a lasting reward, and a front page for the moments that matter.
+ * The people: a rival boss who answers what the player's airline does, fights over single routes,
+ * takeovers, and a front page for the moments that matter.
  * Like play.ts it only reads the simulation and changes it in visible ways, and all of it is plain data.
  */
-import { CHAPTERS, PERKS, perkOf } from './chapters.ts';
 import type { Sim } from './sim.ts';
 import type { Airline, Leg } from './state.ts';
 import { I } from './state.ts';
 import { clamp } from './config.ts';
 import { evaluate } from './planner.ts';
 import { rentAt } from './costs.ts';
-import { balance, purse } from './finance.ts';
-import { lastDay } from './lets.ts';
-import { pass } from './planes.ts';
+import { purse } from './finance.ts';
+import { absorb } from './deals.ts';
 import { Rng } from './util.ts';
 import { city, kind, m, pay, rankOf, round, serves, trip, type Ctx, type Play } from './play.ts';
 
@@ -27,7 +25,7 @@ export interface Feud {
 }
 export interface Award { name: string; who: string; mine: boolean; note: string }
 /** A front page. Figures inside a text are written as {1234}, like everywhere else. */
-export interface Moment { kind: 'first' | 'rival' | 'won' | 'lost' | 'bought' | 'gone' | 'top' | 'chapter' | 'year'; day: number; title: string; text: string; stats?: [string, string, string?][]; awards?: Award[] }
+export interface Moment { kind: 'first' | 'rival' | 'won' | 'lost' | 'bought' | 'gone' | 'top' | 'year'; day: number; title: string; text: string; stats?: [string, string, string?][]; awards?: Award[] }
 
 const NAMES: Record<string, string[]> = {
   IN: ['Rao', 'Mehta', 'Kapadia', 'Sengupta', 'Nambiar', 'Chawla', 'Deshmukh', 'Iyengar'], SA: ['Rahman', 'Perera', 'Thapa', 'Chaudhry', 'Wickrama', 'Siddiqi'], NA: ['Holloway', 'Brandt', 'Mercer', 'Whitlock', 'Delgado', 'Sutter', 'Kincaid', 'Okafor'], EU: ['Lindqvist', 'Moreau', 'Castellani', 'Van der Berg', 'Novak', 'Ashworth', 'Keller', 'Duarte'],
@@ -44,7 +42,7 @@ const set = (s: Sim, l: Leg, fare: number) => { l.fare = clamp(fare, 0.5, 2); l.
 const pairOf = (s: Sim, l: { a: number; b: number }) => s.pair(s.cityOf[l.a], s.cityOf[l.b]);
 const note = (c: Ctx, text: string, tell = true) => { const f = c.p.feud!; f.log.push({ day: c.D, text }); if (f.log.length > 30) f.log.shift(); if (tell) c.s.news(text, c.al.id); };
 /** Puts a front page in the archive under News, and its headline in the news. It never covers the game. */
-const moment = (s: Sim, al: Airline, p: Play, x: Moment) => { (p.moments ??= []).push(x); if (p.moments.length > 24) p.moments.shift(); s.news(`Front page: ${x.title}`, al.id); };
+const moment = (s: Sim, al: Airline, p: Play, x: Moment) => { (p.moments ??= []).push(x); if (p.moments.length > 24) p.moments.shift(); if (x.kind !== 'year') { (p.story ??= []).push({ day: x.day, text: x.title }); if (p.story.length > 300) p.story.shift(); } s.news(`Front page: ${x.title}`, al.id); };
 const foeOf = (c: Ctx) => c.p.feud && c.s.byId.get(c.p.feud.id);
 const warm = (f: Feud, x: number) => { f.heat = clamp(f.heat + x, 0, 100); };
 
@@ -72,12 +70,12 @@ function settle(c: Ctx, f: Feud, foe: Airline, won: boolean, why = ''): void {
   const { s, al, p } = c, x = f.fight!, where = trip(s, x.a, x.b), [me, them] = carried(s, x.a, x.b, al.id, foe.id); delete f.fight; f.next = c.D + 60 + c.r.int(60);
   for (const l of legsAt(c, foe.id, x)) { l.locked = false; if (won) s.closeLeg(l); else set(s, l, Math.max(l.fare, 0.95)); }
   const quote = say(f, won ? 'won' : 'lost'); if (won) f.won++; else f.lost++; f.was = [x.a, x.b];
-  if (won) { const prize = round(Math.max(150e3, c.rev * 0.015)) * (p.perks?.includes('backers') ? 1.5 : 1); warm(f, 15); pay(al, -prize); kind(al, 0.04); note(c, `You win ${where}. ${foe.name} gives up the route.`, false); moment(s, al, p, { kind: 'won', day: c.D, title: `${al.name} wins ${where}`, text: `${why || `After six months of fighting, ${foe.name} takes its aircraft off the route.`} ${f.boss} told this paper: “${quote}” Your backers send ${m(prize)}.`, stats: [['You carried a day', String(Math.round(me))], [`${foe.name} carried`, String(Math.round(them))], ['Fights won and lost', `${f.won} and ${f.lost}`]] }); }
+  if (won) { const prize = round(Math.max(150e3, c.rev * 0.015)); warm(f, 15); pay(al, -prize); kind(al, 0.04); note(c, `You win ${where}. ${foe.name} gives up the route.`, false); moment(s, al, p, { kind: 'won', day: c.D, title: `${al.name} wins ${where}`, text: `${why || `After six months of fighting, ${foe.name} takes its aircraft off the route.`} ${f.boss} told this paper: “${quote}” Your backers send ${m(prize)}.`, stats: [['You carried a day', String(Math.round(me))], [`${foe.name} carried`, String(Math.round(them))], ['Fights won and lost', `${f.won} and ${f.lost}`]] }); }
   else { warm(f, -10); kind(al, -0.03); note(c, `You lose the fight for ${where}.`, false); moment(s, al, p, { kind: 'lost', day: c.D, title: `${foe.name} takes ${where}`, text: `${why || 'More people now fly with them than with you.'} ${f.boss} told this paper: “${quote}” You can keep flying the route, or send those aircraft somewhere better.`, stats: [['You carried a day', String(Math.round(me))], [`${foe.name} carried`, String(Math.round(them))], ['Fights won and lost', `${f.won} and ${f.lost}`]] }); }
 }
 
 // ---------- takeovers ----------
-export const buyPrice = (al: Airline, t: Airline, p: Play) => round(Math.max(t.value * 1.3, 3e6) * (p.feud?.id === t.id ? 1.15 : 1) * (p.perks?.includes('deals') ? 0.85 : 1));
+export const buyPrice = (al: Airline, t: Airline, p: Play) => round(Math.max(t.value * 1.3, 3e6) * (p.feud?.id === t.id ? 1.15 : 1));
 /** Why another airline cannot be bought now, or null. */
 export function buyWhy(s: Sim, al: Airline, t: Airline, p: Play): string | null {
   if (t.player) return 'This is your own airline'; if ((t.style === 'cargo') !== (al.style === 'cargo')) return 'Cargo and passenger airlines do not mix'; if (al.op.length < 12) return 'Banks want to see a full year of your results first'; if (al.change) return 'Finish changing your own type of airline first';
@@ -87,34 +85,11 @@ export function buyWhy(s: Sim, al: Airline, t: Airline, p: Play): string | null 
 }
 /** Buys another airline whole. Its aircraft, routes, debts and orders become the player's. */
 export function buyOut(s: Sim, al: Airline, id: number, p: Play, price?: number): string | null {
-  const t = s.byId.get(id); if (!t) return 'They have closed in the meantime'; const why = price === undefined ? buyWhy(s, al, t, p) : purse(al) < price ? `It costs ${m(price)}, and you have ${m(purse(al))}` : null; if (why) return why; const cost = price ?? buyPrice(al, t, p), planes = s.fleetSize(t); let kept = 0;
-  s.book(); lastDay(s, t); const worth = balance(t), points = t.club?.owed ?? 0; al.cash += t.cash - cost; al.loans += t.loans; al.unearned += t.unearned; al.taxDue += t.taxDue; al.equity += worth.totalAssets - worth.totalDebts + points - cost; if (al.ytd !== undefined) al.ytd += t.ytd ?? 0;
-  for (let i = 0; i < t.now.length; i++) al.now[i] += t.now[i]; al.mPax += t.mPax; al.mRpk += t.mRpk; al.mAsk += t.mAsk; al.paxYear = (al.paxYear ?? 0) + (t.paxYear ?? 0);
-  // Both pasts count together, so the new size does not look like reckless growth.
-  for (const k of ['rpk', 'ebitdar'] as const) for (let i = 1; i <= Math.min(al[k].length, t[k].length); i++) al[k][al[k].length - i] += t[k][t[k].length - i];
-  for (const lot of t.fleet) { pass(s.state, lot.ids, al.id, al.country, s.state.day); al.fleet.push(lot); } t.fleet = []; for (const x of t.shop ?? []) { pass(s.state, x.lot.ids, al.id, al.country, s.state.day); (al.shop ??= []).push(x); } delete t.shop;
-  for (const o of t.orders) { const q = s.state.types[o.type].queue.find(q => q.al === t.id && q.day === o.day); if (!q || al.orders.some(x => x.type === o.type && x.day === o.day)) { al.cash += o.paid; continue; } q.al = al.id; al.orders.push(o); } t.orders = [];
-  for (const b of t.bases) if (!al.bases.includes(b)) al.bases.push(b);
-  for (const l of s.legsOf(t)) if (s.hand(l, al)) kept++;
-  for (const [c, x] of Object.entries(t.known)) al.known[c] = Math.max(al.known[c] ?? 0, x * 0.7); s.merge(al); s.gone(t, `bought by ${al.name}`); s.touch(); p.bought = s.state.day; p.buys = (p.buys ?? 0) + 1;
+  const t = s.byId.get(id); if (!t) return 'They have closed in the meantime'; const why = price === undefined ? buyWhy(s, al, t, p) : purse(al) < price ? `It costs ${m(price)}, and you have ${m(purse(al))}` : null; if (why) return why; const cost = price ?? buyPrice(al, t, p), planes = s.fleetSize(t);
+  const kept = absorb(s, al, t, cost); s.touch(); p.bought = s.state.day; p.buys = (p.buys ?? 0) + 1;
   moment(s, al, p, { kind: 'bought', day: s.state.day, title: `${al.name} buys ${t.name}`, text: `The price is ${m(cost)}. Its aircraft get your colours this week.${p.feud?.id === t.id ? ` ${p.feud.boss} clears the desk and says: “${say(p.feud, 'sell')}”` : ''}`, stats: [['Aircraft', `+${planes}`], ['Routes', `+${kept}`], ['You fly to', `${serves(s, al)} cities`]] });
   if (p.feud?.id === t.id) { delete p.feud; p.calm = s.state.day + 120; } return null;
 }
-
-// ---------- chapters and lasting rewards ----------
-const DO: Record<string, { month?: (c: Ctx) => void; once?: (c: Ctx) => void }> = {
-  fuel: { month: c => pay(c.al, -c.al.last[I.FUEL] * 0.04) },
-  hangar: { month: c => pay(c.al, -c.al.last[I.MAINT] * 0.12) },
-  friends: { month: c => pay(c.al, -c.al.last[I.AIRPORT] * 0.07) },
-  academy: { month: c => { pay(c.al, -c.al.last[I.CREW] * 0.04); c.al.punctual = clamp(c.al.punctual + 0.005, 0.5, 0.97); } },
-  tenant: { month: c => pay(c.al, -c.al.last[I.RENT] * 0.06) },
-  fame: { once: c => { c.al.known[c.al.country] = clamp((c.al.known[c.al.country] ?? 0) + 0.25, 0, 0.98); }, month: c => { c.al.known[c.al.country] = clamp((c.al.known[c.al.country] ?? 0) + 0.01, 0, 0.98); } },
-  charm: { once: c => kind(c.al, 0.06), month: c => kind(c.al, 0.003) },
-};
-/** Gives a lasting reward, once. */
-export function takePerk(c: Ctx, k: string): void { if (c.p.perks?.includes(k)) return; (c.p.perks ??= []).push(k); DO[k]?.once?.(c); }
-/** How many chapters are complete, counting from the first. */
-export const chaptersDone = (p: Play, can: (id: string) => boolean) => { let n = 0; while (n < CHAPTERS.length && CHAPTERS[n].goals.every(g => g in p.goals || !can(g))) n++; return n; };
 
 // ---------- what the rival does ----------
 const CARDS: Record<Mood, string[]> = {
@@ -134,13 +109,9 @@ function choose(c: Ctx, not?: Airline): Airline | undefined {
   const { s, al, legs } = c, here = new Set(legs.flatMap(l => [s.cityOf[l.a], s.cityOf[l.b]])), home = s.regionOf(al), vmax = Math.max(1e6, al.value);
   return s.state.airlines.filter(x => x !== al && x !== not && !x.player && x.style !== 'cargo' && x.stage < 2 && x.op.length >= 1 && x.value > 0 && s.legsOf(x).length && x.value > al.value * 0.1 && reaches(c, x)).map(x => { const meet = s.legsOf(x).filter(l => here.has(s.cityOf[l.a]) || here.has(s.cityOf[l.b])).length, size = Math.abs(Math.log(Math.max(1e6, x.value) / (vmax * 1.2))); return [x, Math.min(3, meet) + (x.country === al.country ? 3 : s.regionOf(x) === home ? 1 : 0) - size * 1.6] as const; }).sort((p, q) => q[1] - p[1])[0]?.[0];
 }
-/** Meets a rival when there is none, and now and then sends them after one of the player's routes. Finished chapters pay out. Nothing waits for the player. */
-export function rivalMoves(c: Ctx, can: (id: string) => boolean): void {
+/** Meets a rival when there is none, and now and then sends them after one of the player's routes.  Nothing waits for the player. */
+export function rivalMoves(c: Ctx): void {
   const { s, al, p, D, r } = c;
-  while ((p.chapter ?? 0) < CHAPTERS.length && chaptersDone(p, can) > (p.chapter ?? 0)) {
-    const n = p.chapter ?? 0, k = perkOf(al.style, n), next = CHAPTERS[n + 1]; s.book(); takePerk(c, k); s.later(); p.chapter = n + 1;
-    moment(s, al, p, { kind: 'chapter', day: D, title: `Chapter ${n + 1} complete: ${CHAPTERS[n].name}`, text: `${al.name} earns something that lasts: ${low(PERKS[k].name)}. ${PERKS[k].note} ${next ? `Next comes “${next.name}”.` : 'There is nothing left to prove.'}` });
-  }
   if (al.style === 'cargo' || al.op.length < 2 || !c.legs.length) return; const f = p.feud;
   if (!f) {
     if (D < (p.calm ?? 0)) return; const foe = choose(c) ?? newcomer(c); if (!foe) { p.calm = D + 30; return; }
@@ -160,8 +131,10 @@ function raids(c: Ctx, f: Feud, foe: Airline): boolean {
 }
 
 /** Once a month: the fight, the bet, answers to the player's fares, lasting rewards, and the front page at new year. */
-export function storyMonth(c: Ctx, n: number): void {
-  const { s, al, p, D } = c; for (const k of p.perks ?? []) for (let i = 0; i < n; i++) DO[k]?.month?.(c);
+export function storyMonth(c: Ctx): void {
+  const { s, al, p, D } = c;
+  // What the managers bought by themselves makes the front page too.
+  const x = al.took; if (x && x.day !== p.took) { p.took = p.bought = x.day; p.buys = (p.buys ?? 0) + 1; moment(s, al, p, { kind: 'bought', day: D, title: `${al.name} buys ${x.name}`, text: `The price is ${m(x.price)}. Its aircraft get your colours this week.`, stats: [['Aircraft', `+${x.planes}`], ['Routes', `+${x.routes}`], ['You fly to', `${serves(s, al)} cities`]] }); }
   if (!p.flown && c.legs.some(l => l.pax > 0)) { p.flown = true; const l = c.legs.filter(l => l.pax > 0).sort((a, b) => b.pax - a.pax)[0]; if (al.op.length < 4 && al.style !== 'cargo') moment(s, al, p, { kind: 'first', day: D, title: `${al.name} is in the air`, text: `The first flights between ${city(s, l.a)} and ${city(s, l.b)} have landed. A small crowd came to look.`, stats: [['People a day', String(Math.round(l.pax))], ['Seats filled', `${Math.round(l.load * 100)}%`], ['Aircraft', s.world.aircraft[l.type].name]] }); }
   const rank = rankOf(s, al); if (rank === 1 && !p.top && s.state.airlines.length >= 30 && al.op.length >= 12) { p.top = true; moment(s, al, p, { kind: 'top', day: D, title: `Number one in the world`, text: `No airline is worth more than ${al.name}. Everyone below you has just read the same sentence.`, stats: [['Worth', m(al.value)], ['Airlines below you', String(s.state.airlines.length - 1)], ['Aircraft', String(s.fleetSize(al))]] }); }
   const f = p.feud, foe = f && s.byId.get(f.id);
@@ -204,7 +177,7 @@ export function challenge(c: Ctx, id: number): string | null {
 }
 /** Asks for peace. Angry rivals may refuse. */
 export function peace(c: Ctx): string {
-  const f = c.p.feud; if (!f) throw new Error('You have no rival now'); if (f.fight) throw new Error('Not in the middle of a fight'); if (f.truce && f.truce > c.D) throw new Error('You already have a truce'); if (f.asked && c.D - f.asked < 180) throw new Error('You asked not long ago. Wait a few months'); f.asked = c.D; const yes = c.p.perks?.includes('deals') || c.r.next() > f.heat / 110; if (!yes) { warm(f, 5); return `${f.boss} hangs up on you.`; } f.truce = c.D + 365; f.next = c.D + 365; warm(f, -25); note(c, `You and ${f.boss} agree to a year of peace.`, false); return `${f.boss} agrees. A year of peace.`;
+  const f = c.p.feud; if (!f) throw new Error('You have no rival now'); if (f.fight) throw new Error('Not in the middle of a fight'); if (f.truce && f.truce > c.D) throw new Error('You already have a truce'); if (f.asked && c.D - f.asked < 180) throw new Error('You asked not long ago. Wait a few months'); f.asked = c.D; const yes = c.r.next() > f.heat / 110; if (!yes) { warm(f, 5); return `${f.boss} hangs up on you.`; } f.truce = c.D + 365; f.next = c.D + 365; warm(f, -25); note(c, `You and ${f.boss} agree to a year of peace.`, false); return `${f.boss} agrees. A year of peace.`;
 }
 /** Bets on whose airline grows more in a year. */
 export function bet(c: Ctx): string | null {

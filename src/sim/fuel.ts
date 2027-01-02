@@ -1,7 +1,7 @@
 /** Jet fuel: oil plus the cost of refining it, a little different in each country, and what an airline can do about it. */
 import type { Sim } from './sim.ts';
 import type { Airline } from './state.ts';
-import { I } from './state.ts';
+import { I, byHand } from './state.ts';
 import { clamp, lerpAt, type StyleId } from './config.ts';
 import { fuelPrice } from './costs.ts';
 
@@ -16,7 +16,7 @@ export const localPrice = (code: string, known: number) => known !== 1 ? known :
 
 /** Oil price of a month with refining trouble included, as if all of it were oil. Months count from the first one in the data. */
 export function barrelAt(s: Sim, i: number): number {
-  const h = s.world.economy.oil, n = h.length, oil = i < 0 ? h[0] : i < n ? h[i] : s.state.oil[i - n] ?? h[n - 1], more = i < n ? lerpAt(GAP, s.world.firstYear + Math.max(0, i) / 12) : s.state.gap?.[i - n] ?? 0; return oil + more / 1.27;
+  const h = s.world.economy.oil, n = h.length, oil = i < 0 ? h[0] : i < n ? h[i] : s.state.oil[i - n] ?? h[n - 1], more = i < n ? lerpAt(GAP, s.world.firstYear + Math.max(0, i) / 12) : s.state.gap?.[i - n] ?? 0; return s.fate.oil(i, oil) + s.fate.gap(more) / 1.27;
 }
 /** After the data ends the gap moves on its own, and a refinery problem now and then makes it jump. */
 export function gapMonth(s: Sim, months: number): void { const g = s.state.gap ??= []; while (g.length <= months) { const p = g.length ? g[g.length - 1] : 26; g.push(clamp(p * 0.88 + s.rng.normal() * 1.5 + (s.rng.next() < 0.012 ? 30 : 0), -4, 60)); } }
@@ -52,7 +52,7 @@ const LIKE: Record<StyleId, number> = { lowcost: 0.55, hub: 0.4, regional: 0.2, 
 /** Rivals fix prices a part at a time. After a jump, frightened ones buy more, often too late. */
 export function rivalsFix(s: Sim): void {
   const i = s.monthIndex, up = barrelAt(s, i) / barrelAt(s, i - 3) - 1;
-  for (const al of s.state.airlines) { if (al.player || (s.state.months ?? 0) % 3 !== al.id % 3 || al.stage || s.year < 1988) continue; const like = clamp(LIKE[al.style] * (0.4 + (al.id * 0.618 % 1) * 1.2) * (up > 0.15 ? 1.4 : 1), 0, MOST) / 4; if (like > 0.03 && fixedShare(s, al) + like <= MOST) fix(s, al, like, 12); }
+  for (const al of s.state.airlines) { if (byHand(al) || (s.state.months ?? 0) % 3 !== al.id % 3 || al.stage || s.year < 1988) continue; const like = clamp(LIKE[al.style] * (0.4 + (al.id * 0.618 % 1) * 1.2) * (up > 0.15 ? 1.4 : 1), 0, MOST) / 4; if (like > 0.03 && fixedShare(s, al) + like <= MOST) fix(s, al, like, 12); }
 }
 export interface FuelNews { day: number; was: number; now: number }
 /** Tells players when the price has moved by more than 15% in three months. */

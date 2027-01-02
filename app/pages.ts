@@ -2,7 +2,7 @@
 import { STYLES, STYLE_IDS, type StyleId } from '../src/sim/config.ts';
 import { Raw, cash, chart, count, date, fare, html, pct, plural } from './ui.ts';
 import { table, type Col } from './table.ts';
-import { CHAPTERS, PERKS, perkOf } from '../src/sim/chapters.ts';
+import { inWords } from './start.ts';
 import { engines, portrait, sketch } from './drawing.ts';
 import { routeForm } from './planner.ts';
 import { balanceSheet, debt, history, income, managersDid, preferences } from './office.ts';
@@ -11,8 +11,8 @@ import { fuelPage } from './fuel.ts';
 import { partnersPage } from './partners.ts';
 import { cargoPage, tons } from './cargo.ts';
 import { letsPage } from './lets.ts';
-import { S, act, aircraft, ask, bar, box, city, country, dialog, dlg, fig, figs, meter, nav, off, on, place, plane, sel, share, sign, size, told, toast, whole, world, type PageKey } from './ctx.ts';
-import type { AirlineInfo, AirportInfo, FeudView, Gone, Network, PlaneInfo, PlaneRow, Rank, RouteIdea, RouteRow, TypeRow } from './protocol.ts';
+import { S, act, aircraft, ask, bar, box, city, country, dialog, dlg, fig, figs, meter, nav, off, on, place, plane, sel, share, sign, size, told, toast, whole, world, yearOf, type PageKey } from './ctx.ts';
+import type { AirlineInfo, AirportInfo, FeudView, Gone, Network, Past, PlaneInfo, PlaneRow, Rank, RouteIdea, RouteRow, TypeRow } from './protocol.ts';
 
 export interface Page { title: (d: any, id: number) => string; under?: (d: any, id: number) => string | Raw; /** The entry in the side list it belongs to. */ rail?: PageKey; /** Needs an airline. */ mine?: boolean; load?: (id: number) => Promise<unknown>; view: (d: any, id: number) => Raw; mount?: (el: HTMLElement, d: any, id: number) => void; /** Keeps what the player is filling in when the month turns. */ calm?: boolean; /** Headings become boxes. */ flow?: boolean }
 export const ABOUT: Record<StyleId, string> = { lowcost: 'Cheap fares, full cabins, one or two aircraft types and fast growth. Cash is always thin.', hub: 'Connects many cities through one or two hubs at normal fares. Steady growth.', regional: 'Small aircraft to smaller cities, higher fares, little debt. Slow and safe.', premium: 'Long routes between big cities with a high level of service and high fares.', cargo: 'No passengers. Cargo aircraft carry goods between factories and big cities, and prices swing far more than fares do.' };
@@ -29,7 +29,7 @@ const rail = (k: PageKey) => html`<button class="link" data-go="${k}">See all</b
 // ---------- what needs the player ----------
 /** Things worth doing now, most urgent first. */
 export function alerts(): { bad?: boolean; title: string; text: string; go: [string, number]; act: string }[] {
-  const m = S.me, f = S.F; if (!m || !f) return []; const out: ReturnType<typeof alerts> = [], idle = m.planes.filter(p => p.busy < 0.02 && !m.lets.some(x => x.id === p.id)).length, worst = m.routes.filter(r => r.profit < 0 && !r.starting).sort((p, q) => p.profit - q.profit)[0], full = m.routes.filter(r => !r.goods && r.load > 0.9 && r.profit > 0).sort((p, q) => q.profit - p.profit)[0];
+  const m = S.me, f = S.F; if (!m || !f || f.run?.auto) return []; const out: ReturnType<typeof alerts> = [], idle = m.planes.filter(p => p.busy < 0.02 && !m.lets.some(x => x.id === p.id)).length, worst = m.routes.filter(r => r.profit < 0 && !r.starting).sort((p, q) => p.profit - q.profit)[0], full = m.routes.filter(r => !r.goods && r.load > 0.9 && r.profit > 0).sort((p, q) => q.profit - p.profit)[0];
   if (m.stage) out.push({ bad: true, title: m.stage === 2 ? 'Cash is almost gone' : 'Cash is running low', text: `${plural(Math.max(0, Math.round(m.cashDays)), 'day')} of costs left. Close losing routes, return idle aircraft or borrow.${m.rescued ? ' There is no second rescue.' : ''}`, go: ['page:money', -1], act: 'Open money' });
   for (const d of f.game?.deals ?? []) if (d.kind === 'grant' && !d.started) out.push({ title: `Open ${place(d.a)} to ${place(d.b)}`, text: `Before ${date(d.until)}. It pays ${cash(d.amount)} a month.`, go: [`plan:${d.a}:${d.b}`, 0], act: 'Plan it' });
   if (idle && m.routes.length) out.push({ title: `${aircraft(idle)} without work`, text: 'Rent is due whether they fly or not.', go: ['page:finder', -1], act: 'Find work' });
@@ -39,25 +39,9 @@ export function alerts(): { bad?: boolean; title: string; text: string; go: [str
   return out;
 }
 export const alertList = (n = 9) => { const a = alerts(); return a.length ? html`<ul class="alerts">${a.slice(0, n).map(x => html`<li class="${x.bad ? 'bad' : ''}"><span><b>${x.title}</b><span class="s">${x.text}</span></span><button data-do="${x.go[0]}" data-id="${x.go[1]}">${x.act}</button></li>`)}</ul>` : html`<p class="blank">All quiet.</p>`; };
-export function planBox(): Raw {
-  const g = F().game, p = g?.plan; if (!p) return html`<p class="blank">Your backers set a target after about two months of flying, with a prize for reaching it.</p>`; const left = Math.max(0, Math.round((p.until - F().day) / 30.4)), say = (x: number) => p.kind === 'pax' ? count(x) : p.kind === 'profit' || p.kind === 'beat' ? cash(x) : p.kind === 'full' ? pct(x) : String(Math.round(x));
-  return html`<p class="lead"><b>${told(p.text)}</b></p>${bar(share(p.now, p.of))}<p class="quiet">${say(p.now)} of ${say(p.of)}. ${left ? `${plural(left, 'month')} left.` : 'Last month.'} Prize ${cash(p.prize)}.</p>`;
-}
 const deals = () => { const d = F().game?.deals ?? []; return d.length ? html`<ul class="notes">${d.map(d => html`<li>${d.kind === 'grant' ? d.started ? html`${cash(d.amount)} a month for ${place(d.a)} to ${place(d.b)}, until ${date(d.until, true)}.` : html`<b>Open ${place(d.a)} to ${place(d.b)} before ${date(d.until)}.</b> It pays ${cash(d.amount)} a month.` : d.kind === 'fuel' ? html`Fuel fixed at ${cash(d.amount)} a barrel until ${date(d.until, true)}. Oil is ${cash(F().oil)} today.` : html`You stay off ${place(d.a)} to ${place(d.b)} until ${date(d.until, true)}.`}</li>`)}</ul>` : html`<p class="blank">No deals in force.</p>`; };
 const rival = () => { const r = F().game?.rival; return r ? html`<p>${link('airline', r.id, r.name)} is worth ${cash(r.value)}. You are at ${cash(me().value)}.</p>${bar(share(me().value, r.value))}` : html`<p class="blank">${F().active > 1 ? 'Nobody is just ahead of you.' : 'You are alone in this world.'}</p>`; };
-function milestones(n = 99): Raw {
-  const todo = F().goals.filter(x => x.done === null), far = (x: typeof todo[0]) => x.of <= 1 || x.id === 'top20' || !x.now ? '' : x.money ? `${cash(x.now)} of ${cash(x.of)}` : `${count(x.now)} of ${count(x.of)}`;
-  return html`<ul class="goals">${todo.slice(0, n).map(x => html`<li><span class="tickbox"></span><span class="w"><b>${x.text}</b>${x.of > 1 && x.now ? bar(share(x.now, x.of)) : ''}${far(x) ? html`<span class="s">${far(x)}</span>` : ''}</span><span>${x.prize ? cash(x.prize) : ''}</span></li>`)}${F().goals.filter(x => x.done !== null).reverse().slice(0, n).map(x => html`<li class="done"><span class="tickbox">×</span><span class="w">${x.text}</span><span>${date(x.done!, true)}</span></li>`)}</ul>`;
-}
-// ---------- chapters, the rival and the front page ----------
-/** The chapter being played, with its three goals. */
-export function chapterBox(head = true): Raw | string {
-  const g = F().game; if (!g) return ''; const c = CHAPTERS[g.chapter]; if (!c) return head ? '' : html`<p class="blank">Every chapter is complete.</p>`; const own = c.goals.flatMap(id => F().goals.filter(x => x.id === id));
-  return html`${head ? html`<h3 class="mid">Chapter ${g.chapter + 1}: ${c.name}</h3>` : ''}<ul class="ticks">${own.map(x => html`<li class="${x.done !== null ? 'done' : ''}"><span class="tickbox">${x.done !== null ? '×' : ''}</span><span class="w">${x.text}${x.done === null && x.of > 1 && x.now ? html`<span class="s">${x.money ? `${cash(x.now)} of ${cash(x.of)}` : x.id === 'top20' ? '' : `${count(x.now)} of ${count(x.of)}`}</span>` : ''}</span></li>`)}</ul>`;
-}
-function chapters(): Raw {
-  const g = F().game; if (!g) return html``; return html`<ol class="chapters">${CHAPTERS.map((c, i) => { const k = perkOf(me().style, i), done = i < g.chapter; return html`<li class="${done ? 'done' : i === g.chapter ? 'now' : ''}"><b>${i + 1}. ${c.name}</b>${i === g.chapter ? chapterBox(false) : ''}<span class="s">${done ? 'You have' : 'Reward'}: ${PERKS[k].name.toLowerCase()}. ${PERKS[k].note}</span></li>`; })}</ol>`;
-}
+// ---------- the rival and the front page ----------
 const fightLine = (x: NonNullable<FeudView['fight']>, name: string) => html`<div class="duel"><span class="bar"><i style="width:${Math.round(x.share * 100)}%"></i></span><div class="ends"><span>You ${whole(x.me)} a day</span><span>${name} ${whole(x.them)}</span></div></div>`;
 /** The fight of the moment, over the map. */
 export function fightBar(): Raw | string {
@@ -123,16 +107,15 @@ export const pages: Record<Exclude<PageKey, 'map' | 'game' | 'found'>, Page> = {
   hq: { title: () => me().name, under: () => `${STYLES[me().style].name}, based in ${place(me().base)} since ${date(me().founded, true)}`, mine: true, view() {
     const m = me(), goods = m.style === 'cargo', top = m.routes.filter(r => !r.starting).sort((p, q) => q.profit - p.profit);
     return html`<div class="cols"><div>
-      ${box('Needs you', alertList())}
+      ${F().run?.auto ? box('Who runs it', html`<p>Its managers run everything, as you set it up.</p><div class="row"><button data-go="managers">Change how it behaves</button><button data-go="history">See the whole run</button></div>`) : box('Needs you', alertList())}
       ${box('The airline', figs(fig('Aircraft', m.fleet.reduce((n, f) => n + f.n, 0)), fig('Routes', m.routes.length), fig(goods ? 'Space filled' : 'Seats filled', pct(m.load)), fig(goods ? 'Tonnes last month' : 'Passengers last month', count(m.pax)), fig(goods ? 'Customers rate you' : 'Passengers rate you', `${Math.round(m.image * 100)} of 100`), fig('On time', pct(m.punctual)), fig('Profit on flying', cash(op12()), m.months < 12 ? plural(m.months, 'month') : 'last 12 months', sign(op12())), fig('Your fortune', cash(m.fortune), m.stake < 0.999 ? `${pct(m.stake)} of the airline` : ''), fig('Rank', `${m.rank} of ${F().active}`)))}
       ${box('Worth', chart(m.valueHist, x => cash(x), `${plural(Math.max(1, m.valueHist.length - 1), 'month')} ago`, 'Now'))}
     </div><div>
-      ${box('This year’s target', planBox())}${box('Next to beat', rival())}
+      ${F().game?.deals.length ? box('Deals', deals()) : ''}${box('Next to beat', rival())}
       ${top.length ? box('Best and worst routes', html`<ul class="mini">${[...new Set([...top.slice(0, 4), ...top.slice(-2)])].map(r => html`<li>${link('route', r.id, `${place(r.a)} – ${place(r.b)}`)}${money(r.profit)}</li>`)}</ul>${rail('routes')}`) : ''}
-      ${box('Chapter', html`${chapterBox()}${rail('goals')}`)}
       ${m.change ? box('Changing type', html`<p>To ${STYLES[m.change.to].name.toLowerCase()}: ${pct(m.change.part)} done.</p>${bar(m.change.part)}<button data-do="cancelChange">Turn back</button>`) : ''}
     </div></div>`; } },
-  goals: { title: () => 'Goals', under: () => { const g = F().game; return g && g.kept + g.missed ? `Targets reached: ${g.kept} of ${g.kept + g.missed}.${g.streak > 1 ? ` ${g.streak} in a row, so prizes are higher.` : ''}` : 'What you are playing for'; }, mine: true, view: () => html`<div class="cols"><div>${box('Chapters', chapters())}</div><div>${box('This year’s target', planBox())}${F().game?.deals.length ? box('Deals', deals()) : ''}${box('Next to beat', rival())}${box('All milestones', milestones())}</div></div>` },
+  history: { title: () => 'The whole run', under: (d: Past) => `${d.start} to ${yearOf(F().day)}`, load: () => ask<Past>('past'), view: historyPage },
   rival: { title: () => F().game?.feud?.boss ?? 'Your rival', under: () => { const r = F().game?.feud; return r ? `${r.name}, your rival since ${date(r.met, true)}` : ''; }, mine: true, view: rivalPage },
   routes: { title: () => 'Routes', under: () => { const r = me().routes, t = r.reduce((n, x) => n + (x.starting ? 0 : x.profit), 0); return r.length ? html`${plural(r.length, 'route')}, ${money(t)} a month together` : 'Aircraft earn nothing on the ground'; }, mine: true, view: () => html`<div class="row"><button class="main" data-go="finder">Find a route</button><button data-do="draw">Draw one on the map</button></div>
     ${table('routes', routeCols(), me().routes, { sort: 'profit', unit: ['route', 'routes'], find: r => [place(r.a), place(r.b), world.airports[r.a].iata, world.airports[r.b].iata, country.get(city(r.a).country), country.get(city(r.b).country), plane(r.type)].join(' '), open: r => ({ do: 'route', id: r.id }), filters: [
@@ -216,10 +199,19 @@ function airportPage(a: AirportInfo, i: number): Raw {
     ${me && a.grow && a.slot > 0.7 ? box('Help it grow', html`<p>Pay ${cash(a.grow.share)} towards a bigger airport. In about ${a.grow.years} years it can handle ${r(a.grow.add)} more flights a day, and you get first choice of ${r(a.grow.slots)} weekly slots.</p><button data-slot="fund" ${off(me.cash < a.grow.share)}>Help pay</button>${me.cash < a.grow.share ? html`<p class="quiet">You do not have that much cash.</p>` : ''}`) : ''}
     </div></div>`;
 }
+/** Everything that happened since the start, in charts and as a list. */
+function historyPage(d: Past): Raw {
+  const w = d.world, m = d.mine, y = m?.years ?? [], now = yearOf(F().day), span = (v: { y: number }[]) => [String(v[0]?.y ?? ''), String(v[v.length - 1]?.y ?? '')] as const, line = <T extends { y: number }>(name: string, v: T[], f: (x: T) => number, say: (x: number) => string) => v.length > 1 ? box(name, chart(v.map(f), say, ...span(v))) : '', last = y[y.length - 1], best = m?.places.length ? Math.min(...m.places.map(p => p[1])) : 0, th = (n: number) => `${n}${n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`, run = d.run, sum = y.reduce((t, x) => t + x.op, 0);
+  return html`<div class="row"><button class="main" data-do="goOn" data-id="10">10 more years</button><button data-do="goOn" data-id="50">50 more</button><button data-do="goOn" data-id="0">No end</button>${run?.setup ? html`<button data-do="rerun">Change the settings and run again</button>` : html`<button data-do="rerun">Set up a new run</button>`}</div>
+    ${m ? box(m.name, html`${figs(fig('Years', (m.closed ? yearOf(m.closed) : now) - yearOf(m.founded)), fig(m.closed ? 'Worth at the end' : 'Worth', cash(last?.value ?? 0)), fig('Aircraft', last?.fleet ?? 0), fig('Passengers last year', count(last?.pax ?? 0)), fig('Profit on flying, all years', cash(sum), '', sign(sum)), fig('Best place in the world', best ? th(best) : '–'), fig('Airlines bought', m.bought))}${m.closed ? html`<p>It closed in ${yearOf(m.closed)}: ${m.reason}.</p>` : ''}`) : ''}
+    ${y.length > 1 ? html`<h2 class="part">Your airline</h2><div class="charts">${line('Worth', y, x => x.value, x => cash(x))}${line('Aircraft', y, x => x.fleet, x => whole(x))}${line('Passengers a year', y, x => x.pax, x => count(x))}${line('Profit on flying a year', y, x => x.op, x => cash(x))}${line('Kept of every $100 of sales', y, x => x.rev ? x.op / x.rev * 100 : 0, x => `$${Math.round(x)}`.replace('$-', '−$'))}${line('Place in the world, higher is better', m!.places.map(([y, n]) => ({ y, n })), x => -x.n, x => x ? th(-x) : '1st')}</div>` : ''}
+    ${w.length > 1 ? html`<h2 class="part">The world</h2><div class="charts">${line('Passengers a year', w, x => x.pax, x => count(x))}${line('Airlines', w, x => x.airlines, x => whole(x))}${line('Aircraft', w, x => x.planes, x => whole(x))}${line('Oil, a barrel', w, x => x.oil, x => cash(x))}${line('Fares against normal', w, x => x.price * 100, x => `${Math.round(x)}%`)}${line('Worth of the biggest airline', w, x => x.worth, x => cash(x))}</div>` : html`<p class="blank">The charts start after two full years.</p>`}
+    <div class="cols"><div>${box('What happened', d.marks.length ? html`<ul class="marks">${d.marks.slice(0, 200).map(x => html`<li class="${x.mine ? 'own' : ''}"><time>${date(x.day, true)}</time><span>${told(x.text)}</span></li>`)}</ul>` : html`<p class="blank">Nothing yet.</p>`)}</div><div>${run?.setup ? box('How it was set up', html`<table class="facts"><tbody>${inWords(run.setup).map(([k, v]) => html`<tr><td>${k}</td><td>${v}</td></tr>`)}</tbody></table>`) : ''}${w.length ? box('The biggest airline', html`<ul class="marks">${w.filter((x, i) => !i || w[i - 1].top !== x.top).reverse().slice(0, 40).map(x => html`<li><time>${x.y}</time><span>${x.top}, ${cash(x.worth)}</span></li>`)}</ul>`) : ''}</div></div>`;
+}
 /** What the managers may do, how they should do it, and what they did. */
 function managersPage(): Raw {
   const m = me(), s = m.strategy, sl = (k: string, name: string, v: number, lo: string, hi: string, say: string, min = 0, max = 1, step = 0.05) => html`<label class="slide" for="s-${k}"><b>${name}</b><input type="range" id="s-${k}" data-set="${k}" min="${min}" max="${max}" step="${step}" value="${v}"><span class="ends"><span>${lo}</span><span>${hi}</span></span><span class="s">${say}</span></label>`, tick = (k: string, name: string, v: boolean) => html`<label class="tick"><input type="checkbox" id="s-${k}" data-set="${k}" ${on(v)}> ${name}</label>`;
-  return html`<h3>What they may do</h3><p class="quiet">You run everything yourself until you hire them. They then look after fares and flights each month, and borrow if cash runs low. Routes you lock stay as you left them.</p>${tick('autopilot', 'Let managers set fares and flights', s.autopilot)}${s.autopilot ? html`${tick('mayOpen', 'They may also open and close routes', s.mayOpen)}${tick('mayOrder', 'They may also lease, buy and return aircraft', s.mayOrder)}` : ''}
+  return html`<h3>Who runs it</h3>${s.all ? html`<p class="quiet">Its managers decide about everything: routes, aircraft, fares, adverts, cabins, fuel and partners.</p><button data-do="byHand">Run it yourself</button>` : html`<p class="quiet">Hand everything over and watch: routes, aircraft, fares, adverts, cabins, fuel and partners.</p><button class="main" data-do="byItself">Let it run itself</button>`}${s.all ? tick('buys', 'It may buy other airlines', !!s.buys) : html`<h3>Or hire managers for part of it</h3><p class="quiet">You run everything yourself until you hire them. They then look after fares and flights each month, and borrow if cash runs low. Routes you lock stay as you left them.</p>${tick('autopilot', 'Let managers set fares and flights', s.autopilot)}${s.autopilot ? html`${tick('mayOpen', 'They may also open and close routes', s.mayOpen)}${tick('mayOrder', 'They may also lease, buy and return aircraft', s.mayOrder)}` : ''}`}
     ${!s.autopilot ? '' : html`${preferences()}<h3>How they run it</h3>${sl('growth', 'Growth', s.growth, 'Careful', 'As fast as possible', 'How quickly they add aircraft. Growing by more than a third in a year wastes money.')}
     ${sl('risk', 'Risk', s.risk, 'Safe', 'Bold', `They stop growing below ${Math.round(STYLES[m.style].cashDays * (1.5 - s.risk))} days of cash.`)}
     ${sl('fare', 'Fares', s.fare, 'Cheap', 'Expensive', `Your usual fare is ${Math.round(s.fare * 100)}% of the normal one for your type.`, 0.8, 1.2, 0.02)}

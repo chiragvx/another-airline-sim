@@ -1,7 +1,7 @@
 /** Loyalty programmes: points that bring people back, and the promise they leave on the books. */
 import type { Sim } from './sim.ts';
 import type { Airline } from './state.ts';
-import { I } from './state.ts';
+import { I, byHand } from './state.ts';
 import { clamp, lerpAt } from './config.ts';
 import { purse } from './finance.ts';
 import { groupWith } from './partners.ts';
@@ -41,7 +41,7 @@ export function clubMonth(s: Sim, al: Airline): void {
   al.now[I.SELL] += given + run - used * (1 - LC.seat); al.now[I.EXTRA] += bank; c.owed += given - used; c.last = [Math.round(given), Math.round(used), Math.round(run), Math.round(bank)];
   const to = reach(s, al); c.members += (to - c.members) * (to > c.members ? 0.035 : 0.06); al.pull = pullOf(s, al);
 }
-export function startClub(s: Sim, al: Airline): string | null { if (al.club) return 'You already have one'; const e = mayClub(s, al); if (e) return e; s.book(); al.club = { since: s.state.day, give: 1, top: false, card: false, members: 0.02, owed: 0, part: [al.now[I.TICKET], 0, 0, 0] }; al.pull = pullOf(s, al); s.touch(); return null; }
+export function startClub(s: Sim, al: Airline): string | null { if (al.club) return 'You already have one'; const e = mayClub(s, al); if (e) return e; s.book(); al.club = { since: s.state.day, give: 1, top: false, card: false, members: 0.02, owed: 0, part: [al.now[I.TICKET], 0, 0, 0] }; al.pull = pullOf(s, al); if (al.player) s.touch(); else s.later(); return null; }
 export function setClub(s: Sim, al: Airline, k: 'give' | 'top' | 'card', v: number | boolean): string | null { const c = al.club; if (!c) return 'You have no programme'; s.book(); countClub(s, al); if (k === 'give') c.give = clamp(Math.round(Number(v)), 0, 2) as 0 | 1 | 2; else if (k === 'card' && v) { const e = mayCard(s, al); if (e) return e; c.card = true; } else c[k] = !!v; al.pull = pullOf(s, al); s.touch(); return null; }
 /** Makes every point worth less. The debt drops at once, and members do not forget for two years. */
 export function cutPoints(s: Sim, al: Airline): string | null { const c = al.club; if (!c) return 'You have no programme'; if (c.cut !== undefined && s.state.day - c.cut < LC.sulk) return 'Members are still angry about the last time'; const x = c.owed * LC.drop; c.owed -= x; al.equity += x; c.cut = s.state.day; al.image = clamp(al.image - 0.06, 0.05, 1); al.pull = pullOf(s, al); s.touch(); return null; }
@@ -49,7 +49,7 @@ export function cutPoints(s: Sim, al: Airline): string | null { const c = al.clu
 export function endClub(s: Sim, al: Airline): string | null { const c = al.club; if (!c) return 'You have no programme'; s.book(); countClub(s, al); const [, given, costs, bank] = c.part!, run = costs + clubFixed(s, al), pay = (c.owed + given) * 0.5; if (purse(al) < pay + run) return 'Not enough cash to pay members what you owe them'; al.now[I.SELL] += run; al.now[I.EXTRA] += bank; al.cash -= pay; al.equity += c.owed - pay; al.image = clamp(al.image - 0.05, 0.05, 1); delete al.club; delete al.pull; s.touch(); return null; }
 /** Rivals start programmes once they are large enough, and cards where people use them. */
 export function rivalClub(s: Sim, al: Airline): void {
-  if (al.player || al.style === 'cargo' || s.year < LC.from + 1) return; const r = s.rng, n = s.legsOf(al).length; if (!al.club) { if (n >= (al.style === 'lowcost' ? 90 : al.style === 'regional' ? 60 : 45) && al.stage === 0 && r.next() < 0.04) { startClub(s, al); if (al.style === 'premium') al.club!.top = true; } return; }
+  if (byHand(al) || al.style === 'cargo' || s.year < LC.from + 1) return; const r = s.rng, n = s.legsOf(al).length; if (!al.club) { if (n >= (al.style === 'lowcost' ? 90 : al.style === 'regional' ? 60 : 45) && al.stage === 0 && r.next() < 0.04) { startClub(s, al); if (al.style === 'premium') al.club!.top = true; } return; }
   if (!al.club.card && !mayCard(s, al) && n > 60 && r.next() < 0.03) al.club.card = true; if (!al.club.top && al.style === 'hub' && n > 80 && r.next() < 0.02) al.club.top = true;
 }
 /** What the programme did for a player last month, against having none: money from passengers it drew, less what it cost. */

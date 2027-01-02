@@ -27,6 +27,11 @@ export class Demand {
   }
   /** Yearly passengers who start or end in a city at a five-year mark. After the data ends, growth is projected. */
   origin(city: number, year: number): number {
+    const v = this.expected(city, year), p = this.pace; if (!p || p.growth === 1 || year <= p.from) return v; const o = Math.max(1, this.expected(city, p.from)); return o * (v / o) ** p.growth;
+  }
+  /** Set when a world grows faster or slower than the real one did, from a five-year mark on. */
+  pace?: { from: number; growth: number };
+  private expected(city: number, year: number): number {
     const c = this.w.cities[city], t = this.w.targetYears.indexOf(year);
     if (t >= 0) return c.od[t];
     const last = this.w.targetYears[this.w.targetYears.length - 1], g = FUTURE_GROWTH[c.region] ?? 0.03;

@@ -1,3 +1,4 @@
+import type { Rules } from './rules.ts';
 import type { StyleId } from './config.ts';
 import type { Ad } from './service.ts';
 import type { Let } from './lets.ts';
@@ -81,7 +82,13 @@ export interface Strategy {
   autopilot: boolean; mayOpen: boolean; mayOrder: boolean; minCash: number; maxOrder: number;
   /** None means no bias. */
   prefs?: Pref[];
+  /** Managers also run adverts, the loyalty programme, fuel deals, partners and cabins, as a rival's would. The airline then needs nobody. */
+  all?: boolean;
+  /** They may also buy other airlines. */
+  buys?: boolean;
 }
+/** An airline where a player decides about everything managers are not hired for. */
+export const byHand = (al: { player: boolean; strategy: Strategy }) => al.player && !al.strategy.all;
 export interface StyleChange { from: StyleId; to: StyleId; start: number; months: number; refit: number; cabin: boolean; brandLeft: number; low: boolean; fromDensity: number; fromCrew: number }
 export interface YearLine { y: number; rev: number; ebitdar: number; op: number; net: number; pax: number; rpk: number; fleet: number; value: number; style: StyleId }
 /** Spare slots at one airport: how many, when they were last in use, how many are let to others, and which are on lease from others. */
@@ -103,6 +110,10 @@ export interface Air {
   grown: number[]; held: Record<number, { n: number; until: number }>; works: Work[];
 }
 export interface Airline {
+  /** The last airline it bought. */
+  took?: { day: number; name: string; price: number; planes: number; routes: number };
+  /** Places in the world ranking at the end of each year, for a player's airline. */
+  places?: [number, number][];
   id: number; name: string; country: string; player: boolean; founded: number;
   style: StyleId; strategy: Strategy; bases: number[];
   image: number; density: number; crewFactor: number; change: StyleChange | null; lastChange: number;
@@ -152,14 +163,20 @@ export interface Airline {
   /** The player's airline only: what managers did, the balance sheet at the end of each of the last twelve months, and at each year's end. */
   log?: Deed[]; sheets?: number[][]; yearSheets?: number[][];
 }
-export interface Closed { id: number; name: string; country: string; style: StyleId; player: boolean; founded: number; closed: number; peak: number; reason: string; years: YearLine[] }
+export interface Closed { id: number; name: string; country: string; style: StyleId; player: boolean; founded: number; closed: number; peak: number; reason: string; years: YearLine[]; places?: [number, number][] }
 export interface TypeState { rate: number; made: number; queue: { al: number; n: number; price: number; paid: number; day: number }[]; active: number; serial: number; scrapped: number }
 export interface PoolLot { type: number; built: number; n: number; ids: number[] }
 export interface News { day: number; text: string; al: number | null }
+/** The world in one year: airlines, aircraft, passengers, the oil price, fares against normal, and the most valuable airline. */
+export interface PastYear { y: number; airlines: number; planes: number; pax: number; oil: number; price: number; top: string; worth: number }
 export interface State {
   version: number; seed: number; rng: number; day: number; startYear: number;
   /** The world began with no airlines, so airports are only as busy as the airlines founded since make them. Alone means nobody else ever founds one. */
   fresh?: boolean; alone?: boolean;
+  /** The settings the world was opened with. */
+  rules?: Rules;
+  /** One line for every year that has passed, for charts. */
+  past?: PastYear[];
   nextAirline: number; nextLeg: number; airlines: Airline[]; legs: Leg[]; closed: Closed[]; names: string[];
   types: TypeState[]; pool: PoolLot[];
   /** Every aircraft in the world by id, the next id, and how many registrations each country has given out. */

@@ -4,7 +4,7 @@
  */
 import type { Sim } from './sim.ts';
 import type { Airline } from './state.ts';
-import { I } from './state.ts';
+import { I, byHand } from './state.ts';
 import { clamp } from './config.ts';
 
 /** Level 1 sells simple connections, 2 puts both names on the flights, 3 is an alliance. */
@@ -91,10 +91,10 @@ const big = (al: Airline) => al.style === 'hub' || al.style === 'premium';
 function seek(s: Sim, old: number): boolean {
   const P = s.state.pacts ??= [], G = s.state.groups ??= [], day = s.state.day, r = s.rng; let changed = false;
   // Rivals look for partners by the same sums as anyone.
-  const A = s.state.airlines.filter(a => !a.player && a.style !== 'cargo' && a.stage === 0 && a.op.length > old), has = new Map<number, number>(); for (const p of P) { has.set(p.a, (has.get(p.a) ?? 0) + 1); has.set(p.b, (has.get(p.b) ?? 0) + 1); } const room = (a: Airline) => (has.get(a.id) ?? 0) < (a.style === 'lowcost' ? 0 : big(a) ? 4 : 2);
-  for (let i = 0; i < Math.ceil(A.length / 30); i++) { const a = A[r.int(A.length)]; if (!a || !room(a)) continue; const list = meets(s, a).filter(b => !b.player && room(b) && b.stage === 0 && b.country !== a.country).slice(0, 12); if (!list.length) continue; const b = list[r.int(list.length)], w = worth(s, a, b, 1); if (w.a.gain > w.a.risk * 1.2 && w.b.gain > w.b.risk * 1.2) { sign(s, a, b, 1); has.set(a.id, (has.get(a.id) ?? 0) + 1); has.set(b.id, (has.get(b.id) ?? 0) + 1); } }
+  const A = s.state.airlines.filter(a => !byHand(a) && a.style !== 'cargo' && a.stage === 0 && a.op.length > old), has = new Map<number, number>(); for (const p of P) { has.set(p.a, (has.get(p.a) ?? 0) + 1); has.set(p.b, (has.get(p.b) ?? 0) + 1); } const room = (a: Airline) => (has.get(a.id) ?? 0) < (a.style === 'lowcost' ? 0 : big(a) ? 4 : 2);
+  for (let i = 0; i < Math.ceil(A.length / 30); i++) { const a = A[r.int(A.length)]; if (!a || !room(a)) continue; const list = meets(s, a).filter(b => !byHand(b) && room(b) && b.stage === 0 && b.country !== a.country).slice(0, 12); if (!list.length) continue; const b = list[r.int(list.length)], w = worth(s, a, b, 1); if (w.a.gain > w.a.risk * 1.2 && w.b.gain > w.b.risk * 1.2) { sign(s, a, b, 1); has.set(a.id, (has.get(a.id) ?? 0) + 1); has.set(b.id, (has.get(b.id) ?? 0) + 1); } }
   if (s.year >= FIRST_YEAR) {
-    const free = A.filter(a => big(a) && !groupWith(s, a.id) && s.fleetSize(a) >= 30).sort((p, q) => q.value - p.value).slice(0, 40), ai = G.filter(g => !g.members.some(id => s.byId.get(id)?.player));
+    const free = A.filter(a => big(a) && !groupWith(s, a.id) && s.fleetSize(a) >= 30).sort((p, q) => q.value - p.value).slice(0, 40), ai = G.filter(g => !g.members.some(id => { const a = s.byId.get(id); return a && byHand(a); }));
     if (ai.length < 3 && free.length > 6 && r.next() < 0.12) { const a = free[r.int(4)], b = free.filter(b => b.country !== a.country && s.world.cities[s.cityOf[b.bases[0]]].region !== s.world.cities[s.cityOf[a.bases[0]]].region)[0], w = b && worth(s, a, b, 3), name = NAMES.find(n => !G.some(g => g.name === n)); if (w && name && w.a.gain > w.a.risk && w.b.gain > w.b.risk) { const g: Group = { id: Math.max(0, ...G.map(x => x.id)) + 1, name, since: day, members: [a.id] }; G.push(g); enter(s, g, b); changed = true; } }
     const g = ai[r.int(Math.max(1, ai.length))], a = free[r.int(Math.max(1, free.length))]; if (g && a && g.members.length < MOST && !g.members.some(id => s.byId.get(id)?.country === a.country) && r.next() < 0.25) { const w = welcome(s, g, a); if (w.yes && w.gain > w.cost) { enter(s, g, a); changed = true; } }
   }
@@ -109,8 +109,8 @@ export function partnersMonth(s: Sim): void {
     let war = false; if (a.player || b.player) { const mine = new Map(s.legsOf(a).map(l => [s.pair(s.cityOf[l.a], s.cityOf[l.b]), l])); for (const k of s.legsOf(b)) { const l = mine.get(s.pair(s.cityOf[k.a], s.cityOf[k.b])); if (l && (a.player ? l : k).fare < (a.player ? k : l).fare * 0.8) war = true; } }
     p.trust = clamp(p.trust + (war ? -0.1 : (a.punctual + b.punctual) / 2 > 0.78 ? 0.02 : -0.02), 0, 1);
     // Once a year each side looks again at what it gets.
-    if (!p.until && (day - p.since) % 365 < 31 && day - p.since > 200) { const w = worth(s, a, b, p.level); if (!a.player && w.a.gain < w.a.risk || !b.player && w.b.gain < w.b.risk || p.trust < 0.1) { p.until = day + NOTICE; if (a.player || b.player) s.news(`${(a.player ? b : a).name} gives notice. Your deal ends in six months`, (a.player ? a : b).id); } }
-    if (!p.until && !a.player && !b.player && p.level === 1 && p.trust >= 0.5 && r.next() < 0.05) { const w = worth(s, a, b, 2); if (!w.over && w.a.gain > w.a.risk && w.b.gain > w.b.risk) { p.level = 2; changed = true; } }
+    if (!p.until && (day - p.since) % 365 < 31 && day - p.since > 200) { const w = worth(s, a, b, p.level); if (!byHand(a) && w.a.gain < w.a.risk || !byHand(b) && w.b.gain < w.b.risk || p.trust < 0.1) { p.until = day + NOTICE; if (a.player || b.player) s.news(`${(a.player ? b : a).name} gives notice. Your deal ends in six months`, (a.player ? a : b).id); } }
+    if (!p.until && !byHand(a) && !byHand(b) && p.level === 1 && p.trust >= 0.5 && r.next() < 0.05) { const w = worth(s, a, b, 2); if (!w.over && w.a.gain > w.a.risk && w.b.gain > w.b.risk) { p.level = 2; changed = true; } }
   }
   for (const g of G.slice()) { for (const [id, t] of Object.entries(g.out ?? {})) if (t <= day) { g.members = g.members.filter(x => x !== Number(id)); delete g.out![Number(id)]; changed = true; } if (g.members.length < 2) G.splice(G.indexOf(g), 1); }
   if (seek(s, 5)) changed = true;

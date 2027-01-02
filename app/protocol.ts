@@ -5,12 +5,22 @@ import type { Haul } from '../src/sim/cargo.ts';
 import type { Moment } from '../src/sim/story.ts';
 import type { Ad, Parts } from '../src/sim/service.ts';
 export type { Effect, Leaving } from '../src/sim/service.ts';
-import type { Choice, Deed, Patch, Strategy, YearLine, News } from '../src/sim/state.ts';
+import type { Choice, Deed, PastYear, Patch, Strategy, YearLine, News } from '../src/sim/state.ts';
 
-export type Speed = 'pause' | 'watch' | 'cruise' | 'fast';
+export type Speed = 'pause' | 'watch' | 'cruise' | 'fast' | 'max';
 export type { Goal, Found as RouteIdea } from '../src/sim/play.ts';
 import type { Summary } from '../src/sim/managers.ts';
-import type { Goal, Target } from '../src/sim/play.ts';
+import type { Goal } from '../src/sim/play.ts';
+import type { Rules } from '../src/sim/rules.ts';
+/** Everything a run is started with. The same setup and the same luck number give the same run. */
+export interface Setup { year: number; luck: number; rules: Rules;
+  /** Years to run, or 0 for no end. */
+  years: number;
+  /** The airline to follow, or null to watch the world alone. Auto means its managers run everything. */
+  air: { airport: string; style: StyleId; name: string; capital: number; edge: number; auto: boolean; strategy: Partial<Strategy> } | null }
+export interface Run { /** The day it stops, or 0 for never. */ until: number; auto: boolean; setup: Setup | null; from: number }
+/** What a run looked like so far, year by year. */
+export interface Past { start: number; world: PastYear[]; mine: { name: string; style: StyleId; founded: number; closed: number; reason: string; years: YearLine[]; places: [number, number][]; bought: number } | null; marks: { day: number; text: string; mine: boolean }[]; run: Run | null }
 export interface RouteRow { id: number; a: number; b: number; type: number; freq: number; fare: number; price: number; km: number; load: number; pax: number; profit: number; locked: boolean; rivals: number; why: string; starting: boolean; when: number; late: number; exp: number; img: number; group: string; own: string; set: Patch | null; seats: number; goods: boolean; via: number;
   /** Tonnes a day out and back, and what was left a month after handling and fuel. */
   cargo: [number, number, number] | null }
@@ -71,7 +81,8 @@ export interface Full {
   ranks: Rank[]; news: News[]; goals: Goal[];
   /** Front pages, oldest first. */
   pages: Moment[];
-  game: { chapter: number; perks: string[]; feud: FeudView | null;  plan: { kind: Target['kind']; text: string; prize: number; until: number; now: number; of: number } | null; kept: number; missed: number; streak: number; rival: { id: number; name: string; value: number } | null; deals: { kind: string; a: number; b: number; amount: number; until: number; started: boolean }[] } | null;
+  run: Run | null;
+  game: { feud: FeudView | null; rival: { id: number; name: string; value: number } | null; deals: { kind: string; a: number; b: number; amount: number; until: number; started: boolean }[] } | null;
   oil: number; price: number; active: number; ever: number; worldPax: number; year: number;
   /** Nobody else will ever found an airline in this world. */
   alone: boolean;

@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { Sim, world } from './helpers.ts';
 import { checkGoals, ctx, finder, newPlay, tick, type Play } from '../src/sim/play.ts';
 import { bet, buyOut, buyPrice, buyWhy, challenge, meeting, peace } from '../src/sim/story.ts';
-import { CHAPTERS } from '../src/sim/chapters.ts';
 import { balance } from '../src/sim/finance.ts';
 import { Rng } from '../src/sim/util.ts';
 
@@ -28,9 +27,7 @@ test('buying another airline moves everything it had, and the books still balanc
   assert.equal(s.fleetSize(al), planes); assert.ok(Math.abs(al.loans - loans) < 1); assert.ok(al.cash <= cash - price + 1); assert.ok(s.legsOf(al).length >= routes); assert.ok(!s.byId.has(t.id)); assert.equal(s.state.legs.filter(l => l.al === t.id && l.end > s.state.day).length, 0); sound(s, al);
   assert.ok(buyWhy(s, al, s.state.airlines.find(x => x !== al)!, p)); run(8); sound(s, al); assert.ok(Sim.load(world, s.save()).byId.has(al.id));
 });
-test('chapters reward by themselves, and a world without others has no goals about them', () => {
-  const { s, al, p } = play(14, { rivals: false }), ids = checkGoals(s, p, al.id).map(g => g.id); assert.ok((p.chapter ?? 0) >= 1); assert.equal(p.perks!.length, p.chapter); assert.ok(!p.feud); for (const k of ['duel', 'buy', 'home', 'reign', 'first']) assert.ok(!ids.includes(k), k);
-  const known = new Set(checkGoals(play(0).s, newPlay(s, 1), -1).map(g => g.id)); for (const c of CHAPTERS) for (const g of c.goals) assert.ok(known.has(g), g);
-  // A game from before there were chapters catches up quietly.
-  const old: Play = JSON.parse(JSON.stringify(p)); delete old.chapter; delete old.perks; delete old.moments; tick(s, old, al.id); assert.ok(old.chapter! >= 1); assert.equal(old.perks!.length, old.chapter); assert.equal((old.moments ?? []).length, 0);
+test('a world without others has no milestones about them, and old saves do not repeat old news', () => {
+  const { s, al, p } = play(14, { rivals: false }), ids = checkGoals(s, p, al.id).map(g => g.id); assert.ok(!p.feud); for (const k of ['duel', 'buy', 'home', 'reign', 'first']) assert.ok(!ids.includes(k), k);
+  const old: Play = JSON.parse(JSON.stringify(p)); delete old.flown; delete old.moments; delete old.story; tick(s, old, al.id); assert.ok(old.flown); assert.equal((old.moments ?? []).length, 0);
 });

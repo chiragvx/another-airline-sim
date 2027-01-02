@@ -48,6 +48,6 @@ export const whole = (x: number) => Math.round(x).toLocaleString('en-US'), aircr
 export const yearOf = (day: number) => dateOf(day).y;
 
 // ---------- moving between pages ----------
-export type PageKey = 'map' | 'hq' | 'goals' | 'routes' | 'finder' | 'route' | 'fleet' | 'plane' | 'types' | 'type' | 'airports' | 'airport' | 'airlines' | 'airline' | 'news' | 'rival' | 'service' | 'ads' | 'cabins' | 'partners' | 'club' | 'cargo' | 'fuel' | 'money' | 'managers' | 'game' | 'found';
+export type PageKey = 'map' | 'hq' | 'history' | 'routes' | 'finder' | 'route' | 'fleet' | 'plane' | 'types' | 'type' | 'airports' | 'airport' | 'airlines' | 'airline' | 'news' | 'rival' | 'service' | 'ads' | 'cabins' | 'partners' | 'club' | 'cargo' | 'fuel' | 'money' | 'managers' | 'game' | 'found';
 /** Set by the shell. */
 export const nav = { go: (_k: PageKey, _id = -1) => {}, back: () => {}, draw: () => {} };
