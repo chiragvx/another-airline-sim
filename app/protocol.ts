@@ -2,6 +2,7 @@
 import type { Terms, quote } from '../src/sim/lets.ts';
 import type { StyleId } from '../src/sim/config.ts';
 import type { Haul } from '../src/sim/cargo.ts';
+import type { Moment } from '../src/sim/story.ts';
 import type { Ad, Parts } from '../src/sim/service.ts';
 export type { Effect, Leaving } from '../src/sim/service.ts';
 import type { Choice, Deed, Patch, Strategy, YearLine, News } from '../src/sim/state.ts';
@@ -68,7 +69,9 @@ export interface Full {
   /** Seven numbers a leg: id, airline, airport, airport, type, flights a week, minutes in the air. */
   legs: Int32Array; airportPax: Int32Array; /** Passengers a year who would fly there if there were enough flights. */ airportWant: Int32Array; slotUse: Float32Array; delay: Float32Array; growth: Float32Array;
   ranks: Rank[]; news: News[]; goals: Goal[];
-  game: { plan: { kind: Target['kind']; text: string; prize: number; until: number; now: number; of: number } | null; kept: number; missed: number; streak: number; rival: { id: number; name: string; value: number } | null; deals: { kind: string; a: number; b: number; amount: number; until: number; started: boolean }[] } | null;
+  /** Front pages, oldest first. */
+  pages: Moment[];
+  game: { chapter: number; perks: string[]; feud: FeudView | null;  plan: { kind: Target['kind']; text: string; prize: number; until: number; now: number; of: number } | null; kept: number; missed: number; streak: number; rival: { id: number; name: string; value: number } | null; deals: { kind: string; a: number; b: number; amount: number; until: number; started: boolean }[] } | null;
   oil: number; price: number; active: number; ever: number; worldPax: number; year: number;
   /** Nobody else will ever found an airline in this world. */
   alone: boolean;
@@ -85,7 +88,8 @@ export interface AirportInfo { i: number; pax: number; expected: number; slot: n
   mine: { used: number; spare: number; sell: number; out: number; rented: number; rent: number; lose: number } | null;
   price: number; seller: { name: string; n: number; price: number } | null; grow: { add: number; share: number; years: number; slots: number } | null;
   airlines: { id: number; name: string; flights: number; mine: boolean }[]; best: { to: number; people: number; flights: number; rivals: number }[]; mayBase: boolean }
-export interface AirlineInfo { id: number; name: string; country: string; style: StyleId; base: number; founded: number; value: number; peak: number; fleet: number; routes: number; margin: number; pax: number; stage: number; image: number; exp: number; known: number; years: YearLine[]; mine: boolean }
+export interface FeudView { id: number; name: string; boss: string; seed: number; mood: string; heat: number; quote: string; won: number; lost: number; met: number; truce: number; value: number; stake: number; fight: { a: number; b: number; leg: number; until: number; share: number; past: number[]; me: number; them: number; fares: [number, number] } | null; bet: { until: number; stake: number; me: number; them: number } | null; both: { leg: number; a: number; b: number; me: number; them: number; mine: number; theirs: number }[]; log: { day: number; text: string }[] }
+export interface AirlineInfo { buy: number; buyWhy: string | null; debt: number;  id: number; name: string; country: string; style: StyleId; base: number; founded: number; value: number; peak: number; fleet: number; routes: number; margin: number; pax: number; stage: number; image: number; exp: number; known: number; years: YearLine[]; mine: boolean }
 export interface TypeOffer { type: number; used: number; rent: number; price: number; months: number; made: boolean; own: number; fits: boolean }
 export interface TypeRow extends TypeOffer { /** In airlines' hands, and with leasing companies. */ flying: number; stock: number }
 export interface Network { fleet: { type: number; n: number; age: number }[]; routes: { a: number; b: number; type: number; freq: number; load: number; km: number; price: number }[] }

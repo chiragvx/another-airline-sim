@@ -414,6 +414,8 @@ export class Sim {
   book() { this.market.flush(); }
   /** Call after changing something from outside. */
   later() { this.dirty = true; }
+  /** Brings the market up to date if something changed, so that saving now and playing on give the same game. */
+  fresh() { this.refresh(); }
   touch() { this.dirty = true; this.refresh(); }
   private refresh() { if (!this.dirty) return; for (const al of this.state.airlines) if (al.player) fitCabins(this, al); this.market.build(); this.builtDay = this.state.day; this.dirty = false; }
   private builtDay = 0; private ecoDay = 0;
@@ -533,6 +535,16 @@ export class Sim {
     for (const l of al.fleet) if (this.yearFrac - l.built < 25) this.toPool(l.type, l.built, l.ids); else scrap(this.state, l.ids); al.fleet = [];
     const c: Closed = { id: al.id, name: al.name, country: al.country, style: al.style, player: al.player, founded: al.founded, closed: this.state.day, peak: Math.round(al.peak), reason, years: al.years }; this.state.closed.push(c); this.news(`${al.name} closes: ${reason}`, al.id); this.remove(al);
   }
+
+  /** Somebody founds an airline in a given city, with a given sum. Nothing comes of it where no route could pay. */
+  challenger(ap: number, style: StyleId, capital: number): Airline | null { if (ap < 0 || this.state.alone || this.state.airlines.length >= CFG.maxActive) return null; const al = this.newAirline(this.world.cities[this.cityOf[ap]].country, ap, style, capital, false); this.launch(al); this.touch(); return this.byId.get(al.id) ?? null; }
+  /** Passes a route to another airline, if that airline may fly it and does not already. */
+  hand(l: Leg, to: Airline): boolean {
+    const ca = this.cityOf[l.a], cb = this.cityOf[l.b]; if (!this.mayFly(to, ca, cb) || this.flies(to, this.pair(ca, cb), this.freight(l.type))) return false;
+    this.slot(l, -l.freq); l.al = to.id; l.locked = false; this.slot(l, l.freq); this.reindex(); return true;
+  }
+  /** An airline disappears into another one. What it owned has already moved. */
+  gone(al: Airline, reason: string) { this.state.closed.push({ id: al.id, name: al.name, country: al.country, style: al.style, player: al.player, founded: al.founded, closed: this.state.day, peak: Math.round(al.peak), reason, years: al.years }); this.news(`${al.name} is ${reason}`, null); this.remove(al); }
 
   // ---------- changing airline type ----------
   changeCost(al: Airline, to: StyleId) { const low = STYLES[to].image < al.image, c = low ? CFG.change.toLow : CFG.change.toHigh, cabin = Math.abs(STYLES[to].density - al.density) > 0.03; let refit = 0; if (cabin) for (const l of al.fleet) refit += l.n * (isWide(this.world.aircraft[l.type]) ? c.wide : c.narrow); const n = Math.max(1, Math.min(12, al.revenue.length)), brand = al.revenue.slice(-12).reduce((a, b) => a + b, 0) * 12 / n * CFG.change.brandShare; return { refit, brand, total: refit + brand, low, cabin, months: cabin ? CFG.change.refitMonths : 0 }; }
